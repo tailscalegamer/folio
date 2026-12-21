@@ -1,4 +1,4 @@
-name: Build & Test Folio
+name: Build & Release Folio APK
 
 on:
   push:
@@ -7,8 +7,11 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  analyze-test-and-apk:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +38,20 @@ jobs:
       - name: Build Android release APK
         run: flutter build apk --release
 
-      - name: Upload APK artifact
+      - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: folio-android-release
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish latest downloadable APK release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Folio Android (Latest Build)
+          body: |
+            Automated Android release build of **Folio**.
+            Tap **app-release.apk** below on your Android phone to download and install.
+          files: build/app/outputs/flutter-apk/app-release.apk
+          prerelease: false
