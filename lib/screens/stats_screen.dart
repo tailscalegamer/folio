@@ -256,7 +256,7 @@ class StatsScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '$year Folio Wrapped',
+                                '$year Awraqio Wrapped',
                                 style: Theme.of(context).textTheme.titleLarge,
                               ),
                               const SizedBox(height: 2),

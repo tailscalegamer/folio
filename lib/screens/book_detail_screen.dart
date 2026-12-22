@@ -281,6 +281,91 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               ),
             ),
 
+            if (store.readestStatsForBook(book.id) case final stats?) ...[
+              const SizedBox(height: FolioSpace.s4),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(FolioSpace.cardPad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const BookmarkTick(height: 16),
+                          const SizedBox(width: FolioSpace.s2),
+                          Text(
+                            'Readest reading stats',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: FolioSpace.s3),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  stats.totalMinutes >= 60
+                                      ? '${stats.totalMinutes ~/ 60}h ${stats.totalMinutes % 60}m'
+                                      : '${stats.totalMinutes}m',
+                                  style: FolioTheme.figureStyle(
+                                    color: c.ink,
+                                    size: 16,
+                                  ),
+                                ),
+                                Text(
+                                  'Time read',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${stats.totalPages}',
+                                  style: FolioTheme.figureStyle(
+                                    color: c.ink,
+                                    size: 16,
+                                  ),
+                                ),
+                                Text(
+                                  'Pages logged',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${stats.sessionsCount}',
+                                  style: FolioTheme.figureStyle(
+                                    color: c.ink,
+                                    size: 16,
+                                  ),
+                                ),
+                                Text(
+                                  'Sessions',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 24),
             Text('Synopsis', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 8),

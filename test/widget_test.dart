@@ -1,9 +1,15 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/main.dart';
 import 'package:folio/models/book.dart';
 import 'package:folio/services/book_api_service.dart';
 import 'package:folio/services/composite_book_service.dart';
+import 'package:folio/services/readest_import_service.dart';
 import 'package:folio/state/folio_store.dart';
+import 'package:folio/widgets/awraqio_splash_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeMetadataService implements BookMetadataService {
@@ -53,7 +59,7 @@ class _FakeMetadataService implements BookMetadataService {
 }
 
 void main() {
-  test('Folio starts completely empty and computes real stats from sessions',
+  test('Awraqio starts completely empty and computes real stats from sessions',
       () async {
     final store = FolioStore(metadataService: _FakeMetadataService());
 
@@ -119,11 +125,17 @@ void main() {
     expect(store.libraryBooks.length, 2);
     expect(store.finishedCountThisYear, 1);
 
-    // Google Books API key stays local and is NEVER exported in JSON backups
+    // Google Books API key & KoSync config stay local and are NEVER exported in JSON backups
     store.setGoogleBooksApiKey('SECRET_TEST_KEY_123');
+    store.saveKosyncConfig(
+      enabled: true,
+      serverUrl: 'https://private-laptop.example.com',
+      username: 'secret_user',
+    );
     final backupJson = store.exportBackupJson();
     expect(backupJson, contains('"schemaVersion": 2'));
     expect(backupJson, isNot(contains('SECRET_TEST_KEY_123')));
+    expect(backupJson, isNot(contains('private-laptop.example.com')));
     await store.clearAllData();
     expect(store.libraryBooks, isEmpty);
     expect(store.sessions, isEmpty);
@@ -136,14 +148,33 @@ void main() {
     expect(store.bookById(fetched.id)!.originalTitle, 'ছায়ার বাতাস');
   });
 
+  testWidgets('Awraqio splash screen renders and completes on tap',
+      (WidgetTester tester) async {
+    bool completed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AwraqioSplashScreen(
+          onComplete: () => completed = true,
+        ),
+      ),
+    );
+    expect(find.text('Awraqio'), findsOneWidget);
+    expect(find.text('KEEP THE PAGES.'), findsOneWidget);
+    expect(find.text('SHARE THE SHELF.'), findsOneWidget);
+
+    await tester.tap(find.byType(AwraqioSplashScreen));
+    await tester.pump();
+    expect(completed, isTrue);
+  });
+
   testWidgets('Onboarding, empty states, Profile, and honest Social screen render',
       (WidgetTester tester) async {
     final store = FolioStore(metadataService: _FakeMetadataService());
-    await tester.pumpWidget(FolioApp(store: store));
+    await tester.pumpWidget(FolioApp(store: store, showSplash: false));
     await tester.pumpAndSettle();
 
     // First launch shows Landing/Onboarding page
-    expect(find.text('Folio'), findsOneWidget);
+    expect(find.text('Awraqio'), findsOneWidget);
     expect(find.text('Get started'), findsOneWidget);
 
     // Skip onboarding to enter fresh empty app
@@ -184,6 +215,105 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(find.text('Sample feed preview'), findsOneWidget);
+  });
+
+  test('Readest Obsidian Markdown parser respects finish threshold and deduplicates quotes',
+      () async {
+    const mdPartial = '''
+---
+title: "Piranesi"
+author: "Susanna Clarke"
+progress: 62%
+readest_book_id: "hash_piranesi"
+tags:
+  - fantasy
+---
+
+## Chapter 1
+> [!quote|yellow]
+> The Beauty of the House is immeasurable; its Kindness infinite.
+> Note: Opening line worth remembering.
+''';
+    const mdNearEnd = '''
+---
+title: "Dune"
+author: "Frank Herbert"
+progress: 96%
+readest_book_id: "hash_dune"
+---
+
+## Appendix
+> Fear is the mind-killer.
+''';
+
+    final p1 = ReadestImportService.parseObsidianMarkdown(mdPartial);
+    final p2 = ReadestImportService.parseObsidianMarkdown(mdNearEnd);
+    expect(p1, isNotNull);
+    expect(p1!.quotes.length, 1);
+    expect(p1.quotes.first.personalNote, contains('Opening line'));
+    expect(p2, isNotNull);
+
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.setAutoFinishThreshold(95);
+    final r1 = await store.importReadestBundle(
+      ReadestParseBundle(books: [p1, p2!]),
+      sourceLabel: 'Obsidian',
+    );
+    expect(r1.booksCount, 2);
+    expect(r1.quotesCount, 2);
+    expect(store.bookById('readest_hash_piranesi')!.shelf, ShelfStatus.reading);
+    expect(store.bookById('readest_hash_dune')!.shelf, ShelfStatus.finished);
+
+    // Re-importing same notes should not duplicate quotes.
+    final r2 = await store.importReadestBundle(
+      ReadestParseBundle(books: [p1, p2]),
+      sourceLabel: 'Obsidian',
+    );
+    expect(r2.quotesCount, 0);
+    expect(store.quotes.length, 2);
+  });
+
+  test('Readest zip backup imports library, stats, and skips raw epub payload',
+      () async {
+    final archive = Archive();
+    final libraryJson = jsonEncode([
+      {
+        'hash': 'bk_001',
+        'title': 'The Left Hand of Darkness',
+        'author': 'Ursula K. Le Guin',
+        'progress': 0.98,
+        'pageCount': 304,
+      },
+    ]);
+    final statsJson = jsonEncode({
+      'sessions': [
+        {
+          'bookHash': 'bk_001',
+          'bookTitle': 'The Left Hand of Darkness',
+          'date': '2026-12-20T20:00:00Z',
+          'durationSeconds': 3600,
+          'pagesRead': 48,
+        },
+      ],
+    });
+    final epubBytes = Uint8List.fromList([1, 2, 3, 4]);
+    archive.addFile(ArchiveFile('Readest/library.json', libraryJson.length, utf8.encode(libraryJson)));
+    archive.addFile(ArchiveFile('Readest/statistics.json', statsJson.length, utf8.encode(statsJson)));
+    archive.addFile(ArchiveFile('Readest/books/bk_001/book.epub', epubBytes.length, epubBytes));
+
+    final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+    final parsed = ReadestImportService.parseReadestZip(zipBytes);
+    expect(parsed.books.length, 1);
+    expect(parsed.sessions.length, 1);
+    expect(parsed.books.first.stats, isNotNull);
+    expect(parsed.books.first.stats!.totalMinutes, 60);
+    expect(parsed.books.first.stats!.totalPages, 48);
+
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    final res = await store.importReadestBundle(parsed, sourceLabel: 'Readest backup');
+    expect(res.success, isTrue);
+    expect(store.readestStatsForBook('readest_bk_001')?.totalMinutes, 60);
+    expect(store.bookById('readest_bk_001')?.shelf, ShelfStatus.finished);
   });
 
   test('CompositeBookService ranks exact cover matches first and merges duplicates', () {

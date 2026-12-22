@@ -7,11 +7,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Folio</string>
+	<string>Awraqio</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Folio uses the camera to scan book ISBN barcodes and snap book covers.</string>
+	<string>Awraqio uses the camera to scan book ISBN barcodes and snap book covers.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Folio uses your photo library so you can set custom book cover images.</string>
+	<string>Awraqio uses your photo library so you can set custom book cover images.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

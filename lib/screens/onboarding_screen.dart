@@ -4,6 +4,7 @@ import '../data/seed_data.dart';
 import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
+import '../widgets/awraqio_logo.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -200,10 +201,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         children: [
           Row(
             children: [
-              const BookmarkTick(width: 4, height: 28),
-              const SizedBox(width: 12),
+              const AwraqioLogo(
+                size: 36,
+                backgroundColor: AwraqioBrand.iconBg,
+                borderRadius: FolioRadius.control,
+              ),
+              const SizedBox(width: FolioSpace.s3),
               Text(
-                'Folio',
+                'Awraqio',
                 style: FolioTheme.editorialSerif.copyWith(
                   color: c.ink,
                   fontSize: 24,
@@ -266,7 +271,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
       children: [
         Text(
-          'How Folio works',
+          'How Awraqio works',
           style: Theme.of(context).textTheme.displaySmall,
         ),
         const SizedBox(height: 8),

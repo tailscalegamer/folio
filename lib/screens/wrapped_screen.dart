@@ -39,7 +39,7 @@ class _WrappedScreenState extends State<WrappedScreen> {
     final slides = (store.libraryBooks.isEmpty && store.sessions.isEmpty)
         ? <_WrappedSlideData>[
             _WrappedSlideData(
-              kicker: 'Folio Wrapped · $year',
+              kicker: 'Awraqio Wrapped · $year',
               headline: 'Your reading year\nhas not started yet',
               body:
                   'Add a book and log your first reading session. This summary updates strictly from your own records.',
@@ -49,7 +49,7 @@ class _WrappedScreenState extends State<WrappedScreen> {
           ]
         : <_WrappedSlideData>[
             _WrappedSlideData(
-              kicker: 'Folio Wrapped · $year',
+              kicker: 'Awraqio Wrapped · $year',
               headline:
                   '${store.finishedCountThisYear} ${store.finishedCountThisYear == 1 ? 'book' : 'books'}\nfinished so far',
               body:

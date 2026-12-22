@@ -1,13 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/seed_data.dart';
 import '../models/book.dart';
+import '../services/android_native_service.dart';
 import '../services/backup_file_service.dart';
 import '../services/book_api_service.dart';
 import '../services/composite_book_service.dart';
 import '../services/google_books_service.dart';
+import '../services/readest_import_service.dart';
 
 class BackupImportResult {
   const BackupImportResult({
@@ -55,6 +59,14 @@ class FolioStore extends ChangeNotifier {
   static const _kLastBackupAtKey = 'folio_last_backup_at_v2';
   static const _kGoogleBooksApiKey = 'folio_google_books_api_key';
   static const _kPreferredLanguageKey = 'folio_preferred_language_v2';
+  static const _kReadestStatsKey = 'folio_readest_stats_v2';
+  static const _kObsidianUriKey = 'folio_obsidian_uri_v2';
+  static const _kObsidianLabelKey = 'folio_obsidian_label_v2';
+  static const _kObsidianLastSyncKey = 'folio_obsidian_last_sync_v2';
+  static const _kAutoFinishThresholdKey = 'folio_auto_finish_threshold_v2';
+  static const _kKosyncEnabledKey = 'folio_kosync_enabled_v2';
+  static const _kKosyncServerUrlKey = 'folio_kosync_server_url_v2';
+  static const _kKosyncUsernameKey = 'folio_kosync_username_v2';
 
   SharedPreferences? _prefs;
   bool _loaded = false;
@@ -66,6 +78,7 @@ class FolioStore extends ChangeNotifier {
   List<QuoteNote> _quotes = [];
   List<BookReview> _reviews = [];
   List<ReadingSession> _sessions = [];
+  Map<String, ReadestBookStats> _readestStats = {};
   List<FriendActivity> _previewActivity = SeedData.socialPreviewActivity();
   List<BuddyRead> _previewBuddyReads = SeedData.socialPreviewBuddyReads();
 
@@ -79,6 +92,13 @@ class FolioStore extends ChangeNotifier {
   String? _lastBackupPath;
   String _googleBooksApiKey = const String.fromEnvironment('GOOGLE_BOOKS_API_KEY');
   String _preferredLanguage = '';
+  String _obsidianFolderUri = '';
+  String _obsidianFolderLabel = '';
+  DateTime? _lastObsidianSyncAt;
+  int _autoFinishThreshold = 95;
+  bool _kosyncEnabled = false;
+  String _kosyncServerUrl = '';
+  String _kosyncUsername = '';
 
   bool get loaded => _loaded;
   UserProfile get profile => _profile;
@@ -90,6 +110,16 @@ class FolioStore extends ChangeNotifier {
   String get googleBooksApiKey => _googleBooksApiKey;
   bool get hasGoogleBooksApiKey => _googleBooksApiKey.trim().isNotEmpty;
   String get preferredLanguage => _preferredLanguage;
+  String get obsidianFolderUri => _obsidianFolderUri;
+  String get obsidianFolderLabel => _obsidianFolderLabel;
+  bool get hasObsidianFolder => _obsidianFolderUri.trim().isNotEmpty;
+  DateTime? get lastObsidianSyncAt => _lastObsidianSyncAt;
+  int get autoFinishThreshold => _autoFinishThreshold;
+  bool get kosyncEnabled => _kosyncEnabled;
+  String get kosyncServerUrl => _kosyncServerUrl;
+  String get kosyncUsername => _kosyncUsername;
+  Map<String, ReadestBookStats> get readestStats => Map.unmodifiable(_readestStats);
+  ReadestBookStats? readestStatsForBook(String bookId) => _readestStats[bookId];
   bool get hasBackupSnapshot =>
       (_prefs?.getString(_kBackupSnapshotKey)?.isNotEmpty ?? false);
 
@@ -283,6 +313,28 @@ class FolioStore extends ChangeNotifier {
         _googleBooksApiKey = savedKey;
       }
       _preferredLanguage = prefs.getString(_kPreferredLanguageKey) ?? '';
+      _obsidianFolderUri = prefs.getString(_kObsidianUriKey) ?? '';
+      _obsidianFolderLabel = prefs.getString(_kObsidianLabelKey) ?? '';
+      final obsidianSyncStr = prefs.getString(_kObsidianLastSyncKey);
+      if (obsidianSyncStr != null) {
+        _lastObsidianSyncAt = DateTime.tryParse(obsidianSyncStr);
+      }
+      _autoFinishThreshold =
+          (prefs.getInt(_kAutoFinishThresholdKey) ?? 95).clamp(80, 100);
+      _kosyncEnabled = prefs.getBool(_kKosyncEnabledKey) ?? false;
+      _kosyncServerUrl = prefs.getString(_kKosyncServerUrlKey) ?? '';
+      _kosyncUsername = prefs.getString(_kKosyncUsernameKey) ?? '';
+
+      final statsJson = prefs.getString(_kReadestStatsKey);
+      if (statsJson != null) {
+        final decoded = jsonDecode(statsJson) as Map<String, dynamic>;
+        _readestStats = decoded.map(
+          (k, v) => MapEntry(
+            k,
+            ReadestBookStats.fromJson(v as Map<String, dynamic>),
+          ),
+        );
+      }
       _lastBackupPath = await BackupFileService.backupFilePath();
     } catch (_) {
       // Keep clean empty in-memory state if local storage isn't available.
@@ -295,19 +347,21 @@ class FolioStore extends ChangeNotifier {
   /// Builds a reusable, versioned, pretty-printed JSON backup of all user data.
   String exportBackupJson() {
     final payload = {
-      'app': 'folio',
+      'app': 'awraqio',
       'schemaVersion': 2,
       'exportedAt': DateTime.now().toIso8601String(),
       'settings': {
         'darkMode': _darkMode,
         'annualGoal': _annualGoal,
         'excludedWarnings': _excludedWarnings.toList(),
+        'autoFinishThreshold': _autoFinishThreshold,
       },
       'profile': _profile.toJson(),
       'books': _books.map((b) => b.toJson()).toList(),
       'quotes': _quotes.map((q) => q.toJson()).toList(),
       'reviews': _reviews.map((r) => r.toJson()).toList(),
       'sessions': _sessions.map((s) => s.toJson()).toList(),
+      'readestStats': _readestStats.map((k, v) => MapEntry(k, v.toJson())),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -405,11 +459,29 @@ class FolioStore extends ChangeNotifier {
           sessionMap[s.id] = s;
         }
         _sessions = sessionMap.values.toList();
+
+        if (decoded['readestStats'] is Map<String, dynamic>) {
+          final incoming = decoded['readestStats'] as Map<String, dynamic>;
+          incoming.forEach((k, v) {
+            if (v is Map<String, dynamic>) {
+              _readestStats[k] = ReadestBookStats.fromJson(v);
+            }
+          });
+        }
       } else {
         _books = incomingBooks;
         _quotes = incomingQuotes;
         _reviews = incomingReviews;
         _sessions = incomingSessions;
+        _readestStats = {};
+        if (decoded['readestStats'] is Map<String, dynamic>) {
+          final incoming = decoded['readestStats'] as Map<String, dynamic>;
+          incoming.forEach((k, v) {
+            if (v is Map<String, dynamic>) {
+              _readestStats[k] = ReadestBookStats.fromJson(v);
+            }
+          });
+        }
 
         if (decoded['profile'] is Map<String, dynamic>) {
           _profile =
@@ -423,6 +495,9 @@ class FolioStore extends ChangeNotifier {
           _excludedWarnings =
               List<String>.from(settings['excludedWarnings'] as List? ?? const [])
                   .toSet();
+          _autoFinishThreshold =
+              ((settings['autoFinishThreshold'] as int?) ?? _autoFinishThreshold)
+                  .clamp(80, 100);
         }
       }
 
@@ -430,9 +505,11 @@ class FolioStore extends ChangeNotifier {
       _saveQuotes(updateSnapshot: false);
       _saveReviews(updateSnapshot: false);
       _saveSessions(updateSnapshot: false);
+      _saveReadestStats(updateSnapshot: false);
       _saveProfile(updateSnapshot: false);
       _prefs?.setBool(_kDarkModeKey, _darkMode);
       _prefs?.setInt(_kGoalKey, _annualGoal);
+      _prefs?.setInt(_kAutoFinishThresholdKey, _autoFinishThreshold);
       _prefs?.setStringList(_kExcludedWarningsKey, _excludedWarnings.toList());
       await saveBackupToLocalFile();
 
@@ -480,6 +557,14 @@ class FolioStore extends ChangeNotifier {
     _prefs?.setString(
       _kSessionsKey,
       jsonEncode(_sessions.map((s) => s.toJson()).toList()),
+    );
+    if (updateSnapshot) _updateAutoSnapshot();
+  }
+
+  void _saveReadestStats({bool updateSnapshot = true}) {
+    _prefs?.setString(
+      _kReadestStatsKey,
+      jsonEncode(_readestStats.map((k, v) => MapEntry(k, v.toJson()))),
     );
     if (updateSnapshot) _updateAutoSnapshot();
   }
@@ -703,7 +788,7 @@ class FolioStore extends ChangeNotifier {
       pace: ReadingPace.medium,
       publicationYear: DateTime.now().year,
       synopsis: synopsis.trim().isEmpty
-          ? 'Added manually to your Folio library.'
+          ? 'Added manually to your Awraqio library.'
           : synopsis.trim(),
       coverPrimaryHex: choice.$1,
       coverAccentHex: choice.$2,
@@ -963,11 +1048,365 @@ class FolioStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAutoFinishThreshold(int percent) {
+    _autoFinishThreshold = percent.clamp(80, 100);
+    _prefs?.setInt(_kAutoFinishThresholdKey, _autoFinishThreshold);
+    _updateAutoSnapshot();
+    notifyListeners();
+  }
+
+  /// Stores KoSync connection config locally only (never exported in JSON backups)
+  /// so it's ready once the user's laptop server endpoint is live.
+  void saveKosyncConfig({
+    required bool enabled,
+    required String serverUrl,
+    required String username,
+  }) {
+    _kosyncEnabled = enabled;
+    _kosyncServerUrl = serverUrl.trim();
+    _kosyncUsername = username.trim();
+    _prefs?.setBool(_kKosyncEnabledKey, _kosyncEnabled);
+    _prefs?.setString(_kKosyncServerUrlKey, _kosyncServerUrl);
+    _prefs?.setString(_kKosyncUsernameKey, _kosyncUsername);
+    notifyListeners();
+  }
+
+  Future<void> setObsidianFolder({
+    required String uri,
+    required String label,
+  }) async {
+    _obsidianFolderUri = uri.trim();
+    _obsidianFolderLabel = label.trim();
+    if (_obsidianFolderUri.startsWith('content://')) {
+      await AndroidNativeService.persistTreePermission(_obsidianFolderUri);
+    }
+    await _prefs?.setString(_kObsidianUriKey, _obsidianFolderUri);
+    await _prefs?.setString(_kObsidianLabelKey, _obsidianFolderLabel);
+    notifyListeners();
+  }
+
+  Future<void> clearObsidianFolder() async {
+    _obsidianFolderUri = '';
+    _obsidianFolderLabel = '';
+    _lastObsidianSyncAt = null;
+    await _prefs?.remove(_kObsidianUriKey);
+    await _prefs?.remove(_kObsidianLabelKey);
+    await _prefs?.remove(_kObsidianLastSyncKey);
+    notifyListeners();
+  }
+
+  /// Reads all `.md` files from the configured Obsidian vault folder
+  /// and merges book progress + Journal highlights without duplicating quotes.
+  Future<BackupImportResult> syncObsidianFolder() async {
+    if (_obsidianFolderUri.isEmpty) {
+      return const BackupImportResult(
+        success: false,
+        message: 'Choose an Obsidian vault folder first.',
+      );
+    }
+
+    final parsedBooks = <ParsedReadestBook>[];
+    if (_obsidianFolderUri.startsWith('content://')) {
+      final docs =
+          await AndroidNativeService.readMarkdownFilesFromTree(_obsidianFolderUri);
+      if (docs.isEmpty) {
+        return const BackupImportResult(
+          success: false,
+          message: 'No Markdown notes found in the selected folder.',
+        );
+      }
+      for (final doc in docs) {
+        final parsed = ReadestImportService.parseObsidianMarkdown(
+          doc['content'] ?? '',
+          fallbackTitle: doc['name'] ?? '',
+        );
+        if (parsed != null) parsedBooks.add(parsed);
+      }
+    } else if (!kIsWeb) {
+      final dirPath = _obsidianFolderUri.startsWith('file://')
+          ? Uri.parse(_obsidianFolderUri).toFilePath()
+          : _obsidianFolderUri;
+      final dir = Directory(dirPath);
+      if (!await dir.exists()) {
+        return const BackupImportResult(
+          success: false,
+          message: 'Obsidian folder no longer exists on this device.',
+        );
+      }
+      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+        if (entity is File && entity.path.toLowerCase().endsWith('.md')) {
+          try {
+            final content = await entity.readAsString();
+            final name = entity.uri.pathSegments.last;
+            final parsed = ReadestImportService.parseObsidianMarkdown(
+              content,
+              fallbackTitle: name,
+            );
+            if (parsed != null) parsedBooks.add(parsed);
+          } catch (_) {}
+        }
+      }
+    }
+
+    if (parsedBooks.isEmpty) {
+      return const BackupImportResult(
+        success: false,
+        message: 'No Readest book notes detected in that folder.',
+      );
+    }
+
+    final res = await importReadestBundle(
+      ReadestParseBundle(books: parsedBooks),
+      sourceLabel: 'Obsidian',
+    );
+    if (res.success) {
+      final now = DateTime.now();
+      _lastObsidianSyncAt = now;
+      await _prefs?.setString(_kObsidianLastSyncKey, now.toIso8601String());
+      notifyListeners();
+    }
+    return res;
+  }
+
+  /// Idempotently merges books, highlights, reading sessions, and per-book
+  /// Readest statistics into the user's local library without downgrading status.
+  Future<BackupImportResult> importReadestBundle(
+    ReadestParseBundle bundle, {
+    String sourceLabel = 'Readest',
+  }) async {
+    int booksTouched = 0;
+    int quotesAdded = 0;
+    int sessionsAdded = 0;
+    final palette = [
+      (0xFF234D3C, 0xFFE5C896),
+      (0xFF3E586B, 0xFFD9C3A3),
+      (0xFF61455A, 0xFFE6CCB2),
+      (0xFF8C4630, 0xFFF2CC8F),
+    ];
+
+    final existingQuotes = _quotes
+        .map((q) => '${q.bookId}::${ReadestImportService.normalizeKey(q.text)}')
+        .toSet();
+    final existingSessions = _sessions
+        .map((s) =>
+            '${s.bookId}::${s.date.year}-${s.date.month}-${s.date.day}::${s.minutesSpent}::${s.pagesEquivalent}')
+        .toSet();
+
+    final extToLocalId = <String, String>{};
+    final titleToLocalId = <String, String>{};
+    for (final b in _books) {
+      extToLocalId[b.id] = b.id;
+      titleToLocalId[ReadestImportService.normalizeKey(b.title)] = b.id;
+    }
+
+    final nextBooks = List<Book>.from(_books);
+    final nextQuotes = List<QuoteNote>.from(_quotes);
+    final nextSessions = List<ReadingSession>.from(_sessions);
+    final nextStats = Map<String, ReadestBookStats>.from(_readestStats);
+
+    for (final incoming in bundle.books) {
+      final normTitle = ReadestImportService.normalizeKey(incoming.title);
+      final normAuthor = ReadestImportService.normalizeKey(incoming.author);
+      final cleanIsbn = incoming.isbn.replaceAll(RegExp(r'[^0-9Xx]'), '');
+
+      int matchIdx = nextBooks.indexWhere((b) => b.id == incoming.externalId);
+      if (matchIdx == -1 && cleanIsbn.length >= 10) {
+        matchIdx = nextBooks.indexWhere(
+          (b) => b.isbn.replaceAll(RegExp(r'[^0-9Xx]'), '') == cleanIsbn,
+        );
+      }
+      if (matchIdx == -1) {
+        matchIdx = nextBooks.indexWhere((b) {
+          final bt = ReadestImportService.normalizeKey(b.title);
+          final ba = ReadestImportService.normalizeKey(b.author);
+          if (bt != normTitle) return false;
+          if (normAuthor.isEmpty ||
+              normAuthor == 'unknown author' ||
+              ba.isEmpty ||
+              ba == 'unknown author') {
+            return true;
+          }
+          return ba == normAuthor || ba.contains(normAuthor) || normAuthor.contains(ba);
+        });
+      }
+
+      final desiredShelf = ReadestImportService.resolveShelf(
+        progressFraction: incoming.progressFraction,
+        explicitStatus: incoming.explicitStatus,
+        autoFinishThresholdPercent: _autoFinishThreshold,
+      );
+
+      String localBookId;
+      if (matchIdx != -1) {
+        final existing = nextBooks[matchIdx];
+        localBookId = existing.id;
+        // Non-destructive: never downgrade Finished back to Reading/TBR.
+        final mergedShelf = existing.shelf == ShelfStatus.finished
+            ? ShelfStatus.finished
+            : (desiredShelf == ShelfStatus.finished
+                ? ShelfStatus.finished
+                : (desiredShelf == ShelfStatus.reading &&
+                        existing.shelf == ShelfStatus.tbr
+                    ? ShelfStatus.reading
+                    : existing.shelf));
+
+        final totalUnits = existing.totalUnits > 1
+            ? existing.totalUnits
+            : incoming.totalUnits;
+        final incomingUnit = mergedShelf == ShelfStatus.finished
+            ? totalUnits
+            : (incoming.progressFraction * totalUnits).round();
+        final mergedUnit = incomingUnit > existing.currentUnit
+            ? incomingUnit
+            : existing.currentUnit;
+        final mergedTags = {...existing.customLists, ...incoming.tags}.toList();
+
+        nextBooks[matchIdx] = existing.copyWith(
+          shelf: mergedShelf,
+          currentUnit: mergedUnit.clamp(0, totalUnits),
+          totalUnits: totalUnits,
+          coverUrl: (existing.coverUrl == null || existing.coverUrl!.isEmpty)
+              ? incoming.coverUrl
+              : existing.coverUrl,
+          finishedDate: mergedShelf == ShelfStatus.finished
+              ? (existing.finishedDate ?? incoming.finishedDate ?? DateTime.now())
+              : existing.finishedDate,
+          customLists: mergedTags,
+        );
+        booksTouched++;
+      } else {
+        localBookId = incoming.externalId;
+        final totalUnits = incoming.totalUnits.clamp(1, 10000);
+        final currentUnit = desiredShelf == ShelfStatus.finished
+            ? totalUnits
+            : (incoming.progressFraction * totalUnits).round().clamp(0, totalUnits);
+        final colors = palette[nextBooks.length % palette.length];
+        nextBooks.insert(
+          0,
+          Book(
+            id: localBookId,
+            title: incoming.title,
+            author: incoming.author,
+            isbn: incoming.isbn,
+            format: incoming.format,
+            shelf: desiredShelf,
+            totalUnits: totalUnits,
+            currentUnit: currentUnit,
+            genres: const ['General'],
+            moods: const [],
+            tropes: const [],
+            contentWarnings: const [],
+            pace: ReadingPace.medium,
+            publicationYear: incoming.publicationYear,
+            synopsis: incoming.synopsis.isNotEmpty
+                ? incoming.synopsis
+                : 'Imported from $sourceLabel.',
+            coverPrimaryHex: colors.$1,
+            coverAccentHex: colors.$2,
+            coverMotif: CoverMotif.values[nextBooks.length % CoverMotif.values.length],
+            coverUrl: incoming.coverUrl,
+            customLists: incoming.tags,
+            finishedDate: desiredShelf == ShelfStatus.finished
+                ? (incoming.finishedDate ?? DateTime.now())
+                : null,
+            inLibrary: true,
+            language: incoming.language,
+            sourceProvider: incoming.source,
+          ),
+        );
+        booksTouched++;
+      }
+
+      extToLocalId[incoming.externalId] = localBookId;
+      titleToLocalId[normTitle] = localBookId;
+
+      if (incoming.stats != null) {
+        nextStats[localBookId] = incoming.stats!;
+      }
+
+      for (final q in incoming.quotes) {
+        final dedupKey = '$localBookId::${ReadestImportService.normalizeKey(q.text)}';
+        if (existingQuotes.contains(dedupKey)) continue;
+        existingQuotes.add(dedupKey);
+        nextQuotes.insert(
+          0,
+          QuoteNote(
+            id: 'rq_${DateTime.now().microsecondsSinceEpoch}_$quotesAdded',
+            bookId: localBookId,
+            text: q.text,
+            locationLabel: q.locationLabel,
+            createdAt: q.createdAt ?? DateTime.now(),
+            personalNote: q.personalNote,
+            tags: q.tags,
+          ),
+        );
+        quotesAdded++;
+      }
+    }
+
+    for (final s in bundle.sessions) {
+      final localId = extToLocalId[s.externalBookId] ??
+          titleToLocalId[ReadestImportService.normalizeKey(s.bookTitle)] ??
+          (s.externalBookId.isNotEmpty ? s.externalBookId : 'readest_unknown');
+      final dedup =
+          '$localId::${s.date.year}-${s.date.month}-${s.date.day}::${s.minutesSpent}::${s.pagesRead}';
+      if (existingSessions.contains(dedup)) continue;
+      existingSessions.add(dedup);
+      nextSessions.insert(
+        0,
+        ReadingSession(
+          id: 'rs_${DateTime.now().microsecondsSinceEpoch}_$sessionsAdded',
+          bookId: localId,
+          date: s.date,
+          unitsDelta: s.pagesRead > 0 ? s.pagesRead : s.minutesSpent,
+          pagesEquivalent: s.pagesRead > 0 ? s.pagesRead : (s.minutesSpent * 0.6).round(),
+          minutesSpent: s.minutesSpent.clamp(1, 720),
+          format: BookFormat.ebook,
+        ),
+      );
+      sessionsAdded++;
+    }
+
+    // Attach standalone book stats entries matched by external id or title.
+    bundle.bookStats.forEach((key, stat) {
+      final mapped = extToLocalId[key] ??
+          extToLocalId['readest_$key'] ??
+          titleToLocalId[ReadestImportService.normalizeKey(key)];
+      if (mapped != null) {
+        nextStats[mapped] = stat;
+      }
+    });
+
+    _books = nextBooks;
+    _quotes = nextQuotes;
+    _sessions = nextSessions;
+    _readestStats = nextStats;
+
+    _saveBooks(updateSnapshot: false);
+    _saveQuotes(updateSnapshot: false);
+    _saveSessions(updateSnapshot: false);
+    _saveReadestStats(updateSnapshot: false);
+    await saveBackupToLocalFile();
+    notifyListeners();
+
+    final noticeSuffix =
+        bundle.notices.isNotEmpty ? ' Note: ${bundle.notices.first}' : '';
+    return BackupImportResult(
+      success: true,
+      message:
+          'Synced $booksTouched ${booksTouched == 1 ? 'book' : 'books'}, $quotesAdded new ${quotesAdded == 1 ? 'highlight' : 'highlights'}, and $sessionsAdded ${sessionsAdded == 1 ? 'session' : 'sessions'} from $sourceLabel.$noticeSuffix',
+      booksCount: booksTouched,
+      quotesCount: quotesAdded,
+      sessionsCount: sessionsAdded,
+    );
+  }
+
   Future<void> clearAllData() async {
     _books = [];
     _quotes = [];
     _reviews = [];
     _sessions = [];
+    _readestStats = {};
     _excludedWarnings = {};
     _annualGoal = 12;
     _showSocialPreview = false;
@@ -978,6 +1417,7 @@ class FolioStore extends ChangeNotifier {
     await _prefs?.remove(_kQuotesKey);
     await _prefs?.remove(_kReviewsKey);
     await _prefs?.remove(_kSessionsKey);
+    await _prefs?.remove(_kReadestStatsKey);
     await _prefs?.remove(_kExcludedWarningsKey);
     await _prefs?.setInt(_kGoalKey, 12);
     await _prefs?.setBool(_kSocialPreviewKey, false);

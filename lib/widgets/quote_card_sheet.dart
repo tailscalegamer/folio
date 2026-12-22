@@ -158,7 +158,7 @@ class _QuoteCardSheetState extends State<_QuoteCardSheet> {
                         ),
                         const SizedBox(width: FolioSpace.s3),
                         Text(
-                          'Folio',
+                          'Awraqio',
                           style: FolioTheme.editorialSerif.copyWith(
                             color: preset.accent,
                             fontSize: 13,

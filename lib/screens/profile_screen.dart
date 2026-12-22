@@ -5,6 +5,7 @@ import '../data/seed_data.dart';
 import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
+import '../widgets/integrations_settings_section.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -237,6 +238,8 @@ class ProfileScreen extends StatelessWidget {
                 ],
               ),
             ),
+
+            const IntegrationsSettingsSection(),
 
             const SizedBox(height: 24),
             Text('APIs and data', style: Theme.of(context).textTheme.headlineSmall),
@@ -650,7 +653,7 @@ class ProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Paste a Folio JSON backup to restore or merge your library',
+                    'Paste an Awraqio JSON backup to restore or merge your library',
                     style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 12),

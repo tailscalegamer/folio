@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
+import '../widgets/awraqio_logo.dart';
 import '../widgets/barcode_scanner_sheet.dart';
 import '../widgets/book_cover.dart';
 import '../widgets/profile_avatar_button.dart';
@@ -55,7 +56,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Folio', style: Theme.of(context).textTheme.displaySmall),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AwraqioLogo(
+                                  size: 26,
+                                  backgroundColor: AwraqioBrand.iconBg,
+                                  borderRadius: FolioRadius.sm,
+                                ),
+                                const SizedBox(width: FolioSpace.s2),
+                                Flexible(
+                                  child: Text(
+                                    'Awraqio',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .displaySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
                             const SizedBox(height: 2),
                             Text(
                               store.libraryBooks.isEmpty

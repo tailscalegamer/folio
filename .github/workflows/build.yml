@@ -1,4 +1,4 @@
-name: Build & Release Folio APK
+name: Build & Release Awraqio APK
 
 on:
   push:
@@ -35,8 +35,33 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Decode persistent release keystore (if configured)
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/awraqio-release.jks"
+            echo "path=$RUNNER_TEMP/awraqio-release.jks" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build split-per-ABI Android release APKs
-        run: flutter build apk --release --split-per-abi --tree-shake-icons
+        env:
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          BUILD_NUMBER="${{ github.run_number }}"
+          flutter build apk --release --split-per-abi --tree-shake-icons \
+            --build-name="$VERSION_NAME" --build-number="$BUILD_NUMBER"
+          printf '{\n  "app": "awraqio",\n  "versionName": "%s",\n  "versionCode": %s,\n  "commitSha": "%s",\n  "signedWithReleaseKey": %s\n}\n' \
+            "$VERSION_NAME" "$BUILD_NUMBER" "$GITHUB_SHA" "${{ steps.keystore.outputs.signed }}" \
+            > build/app/outputs/flutter-apk/version.json
 
       - name: Show APK sizes
         run: ls -lh build/app/outputs/flutter-apk/
@@ -44,22 +69,25 @@ jobs:
       - name: Upload APK workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: folio-android-release
+          name: awraqio-android-release
           path: |
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/version.json
 
       - name: Publish latest downloadable APK release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Folio Android (Latest Build)
+          name: Awraqio Android (v1.0.${{ github.run_number }})
           body: |
-            Automated Android release build of **Folio** (split-per-ABI + R8 shrunk + icon tree-shaken).
+            Automated Android release build **v1.0.${{ github.run_number }}** of **Awraqio** (split-per-ABI + R8 shrunk + icon tree-shaken).
             - **Most modern Android phones:** download `app-arm64-v8a-release.apk`
             - **Older 32-bit Android phones:** download `app-armeabi-v7a-release.apk`
+            - **In-app update check:** uses `version.json` to compare build numbers.
           files: |
             build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/version.json
           prerelease: false
