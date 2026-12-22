@@ -126,10 +126,26 @@ class ReadestParseBundle {
 }
 
 /// Pure-Dart parser for Readest Obsidian Markdown notes, Readest `.zip` backups,
-/// `library.json`, per-book `config.json`, and `statistics.json`.
+/// `library.json`, per-book `config.json`, and real `statistics.json` exports
+/// (`books` + raw page-turn `events`).
 class ReadestImportService {
-  static String normalizeKey(String value) =>
-      value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9\u0980-\u09ff\u3040-\u30ff\u4e00-\u9faf]+'), ' ').trim();
+  static String normalizeKey(String value) => value
+      .toLowerCase()
+      .replaceAll(
+        RegExp(r'[^a-z0-9\u0980-\u09ff\u3040-\u30ff\u4e00-\u9faf]+'),
+        ' ',
+      )
+      .trim();
+
+  /// Strips noisy edition/translator tags so online cover/synopsis lookup hits.
+  static String cleanTitleForSearch(String title) {
+    return title
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
+        .replaceAll(RegExp(r'\s*\[[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\s*[-–:]\s*(unabridged|translated|edition).*$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
   static ShelfStatus resolveShelf({
     required double progressFraction,
@@ -149,7 +165,6 @@ class ReadestImportService {
   }
 
   /// Parses one Readest-generated Obsidian Markdown note into a book + quotes.
-  /// Handles both YAML frontmatter and callout/blockquote highlight blocks.
   static ParsedReadestBook? parseObsidianMarkdown(
     String content, {
     String fallbackTitle = '',
@@ -203,7 +218,9 @@ class ReadestImportService {
 
     final rawId = _firstNonEmpty([
       frontmatter['readest_book_id']?.toString(),
+      frontmatter['readest-hash']?.toString(),
       frontmatter['book_hash']?.toString(),
+      frontmatter['bookMd5']?.toString(),
       frontmatter['hash']?.toString(),
       frontmatter['id']?.toString(),
     ]);
@@ -212,7 +229,11 @@ class ReadestImportService {
         : 'readest_md_${normalizeKey(title).replaceAll(' ', '_')}';
 
     final isbn = _firstNonEmpty([frontmatter['isbn']?.toString()]);
-    final cover = _firstNonEmpty([frontmatter['cover']?.toString()]);
+    final cover = _firstNonEmpty([
+      frontmatter['cover']?.toString(),
+      frontmatter['coverUrl']?.toString(),
+      frontmatter['coverImageUrl']?.toString(),
+    ]);
     final coverUrl =
         cover.startsWith('http://') || cover.startsWith('https://')
             ? cover
@@ -288,6 +309,9 @@ class ReadestImportService {
         final parsed = parseReadestStatisticsJson(text);
         sessions.addAll(parsed.sessions);
         statsMap.addAll(parsed.bookStats);
+        for (final b in parsed.books) {
+          booksByKey.putIfAbsent(b.externalId, () => b);
+        }
         notices.addAll(parsed.notices);
         continue;
       }
@@ -340,8 +364,9 @@ class ReadestImportService {
           author: existing.author,
           isbn: existing.isbn,
           format: existing.format,
-          progressFraction:
-              cfgProgress > existing.progressFraction ? cfgProgress : existing.progressFraction,
+          progressFraction: cfgProgress > existing.progressFraction
+              ? cfgProgress
+              : existing.progressFraction,
           totalUnits: existing.totalUnits,
           explicitStatus: cfgStatus ?? existing.explicitStatus,
           tags: existing.tags,
@@ -461,13 +486,14 @@ class ReadestImportService {
 
         final author = _firstNonEmpty([
           _flattenYamlValue(raw['author']),
-          _flattenYamlValue(meta['author']),
           _flattenYamlValue(raw['authors']),
+          _flattenYamlValue(meta['author']),
           _flattenYamlValue(meta['authors']),
           'Unknown author',
         ]);
 
         final hash = _firstNonEmpty([
+          raw['bookMd5']?.toString(),
           raw['hash']?.toString(),
           raw['id']?.toString(),
           normalizeKey(title).replaceAll(' ', '_'),
@@ -482,7 +508,8 @@ class ReadestImportService {
           raw['progress'] ?? raw['readingProgress'] ?? raw['percentage'],
         );
         final pageCount = _parsePositiveInt(
-              raw['pageCount'] ??
+              raw['totalPages'] ??
+                  raw['pageCount'] ??
                   raw['pages'] ??
                   meta['pageCount'] ??
                   meta['pages'],
@@ -513,7 +540,18 @@ class ReadestImportService {
         final desc = _firstNonEmpty([
           meta['description']?.toString(),
           raw['description']?.toString(),
+          raw['synopsis']?.toString(),
+          meta['summary']?.toString(),
         ]);
+        final cover = _firstNonEmpty([
+          raw['coverUrl']?.toString(),
+          raw['coverImageUrl']?.toString(),
+          meta['cover']?.toString(),
+        ]);
+        final coverUrl =
+            cover.startsWith('http://') || cover.startsWith('https://')
+                ? cover
+                : null;
         final updatedAt = _parseDate(
           raw['finishedAt'] ?? raw['updatedAt'] ?? raw['lastReadAt'],
         );
@@ -530,9 +568,11 @@ class ReadestImportService {
             totalUnits: pageCount,
             explicitStatus: status,
             tags: tags,
-            language: lang.length >= 2 ? lang.substring(0, 2).toLowerCase() : '',
+            language:
+                lang.length >= 2 ? lang.substring(0, 2).toLowerCase() : '',
             publicationYear: pubYear,
             synopsis: desc,
+            coverUrl: coverUrl,
             finishedDate: status == ShelfStatus.finished ? updatedAt : null,
             quotes: quotes,
             source: 'Readest Backup',
@@ -547,100 +587,204 @@ class ReadestImportService {
     }
   }
 
-  /// Parses Readest's `statistics.json` for sessions and per-book totals.
+  /// Parses Readest's `statistics.json`, supporting BOTH:
+  /// 1. Real Readest export: `{"books": [{bookMd5, title, authors}], "events": [{bookMd5, page, startTime, duration, totalPages}]}`
+  /// 2. Session/summary format: `{"sessions": [...], "bookStatistics": {...}}`
   static ReadestParseBundle parseReadestStatisticsJson(String rawJson) {
     final sessions = <ParsedReadestSession>[];
     final bookStats = <String, ReadestBookStats>{};
+    final parsedBooks = <ParsedReadestBook>[];
+
     try {
       final decoded = jsonDecode(rawJson);
-      if (decoded is Map<String, dynamic>) {
-        final rawSessions = decoded['sessions'] ?? decoded['readingSessions'];
-        if (rawSessions is List) {
-          for (final item in rawSessions) {
-            if (item is! Map<String, dynamic>) continue;
-            final date = _parseDate(
-                  item['date'] ??
-                      item['startTime'] ??
-                      item['startedAt'] ??
-                      item['timestamp'],
-                ) ??
-                DateTime.now();
-            final mins = _parseDurationMinutes(item);
-            final pages = _parsePositiveInt(
-                  item['pagesRead'] ?? item['pages'] ?? item['pagesDelta'],
-                ) ??
-                0;
-            if (mins <= 0 && pages <= 0) continue;
-            final bId = _firstNonEmpty([
-              item['bookHash']?.toString(),
-              item['bookId']?.toString(),
-              item['hash']?.toString(),
-            ]);
-            final bTitle = _firstNonEmpty([
-              item['bookTitle']?.toString(),
-              item['title']?.toString(),
-            ]);
-            sessions.add(
-              ParsedReadestSession(
-                externalBookId: bId.isNotEmpty ? 'readest_$bId' : '',
-                bookTitle: bTitle,
-                date: date,
-                minutesSpent: mins.clamp(1, 720),
-                pagesRead: pages.clamp(0, 2000),
-              ),
-            );
+      if (decoded is! Map<String, dynamic>) {
+        return const ReadestParseBundle(
+          notices: ['Statistics JSON must be an object.'],
+        );
+      }
+
+      // Path A: Real Readest export with `books` + raw page-turn `events`.
+      if (decoded['events'] is List) {
+        final rawBooks = decoded['books'] as List? ?? const [];
+        final metaByMd5 = <String, ({String title, String authors})>{};
+        for (final item in rawBooks) {
+          if (item is! Map<String, dynamic>) continue;
+          final md5 = _firstNonEmpty([
+            item['bookMd5']?.toString(),
+            item['hash']?.toString(),
+            item['bookId']?.toString(),
+          ]);
+          final title = _firstNonEmpty([item['title']?.toString()]);
+          final authors = _firstNonEmpty([
+            _flattenYamlValue(item['authors']),
+            _flattenYamlValue(item['author']),
+          ]);
+          if (md5.isNotEmpty && title.isNotEmpty) {
+            metaByMd5[md5] = (title: title, authors: authors);
           }
         }
 
-        final rawBooks = decoded['bookStatistics'] ?? decoded['books'];
-        if (rawBooks is Map<String, dynamic>) {
-          rawBooks.forEach((key, val) {
-            if (val is! Map<String, dynamic>) return;
-            final mins = _parseDurationMinutes(val);
-            final pages = _parsePositiveInt(
-                  val['totalPages'] ?? val['pagesRead'] ?? val['pages'],
-                ) ??
-                0;
-            final count = _parsePositiveInt(
-                  val['sessionsCount'] ?? val['sessionCount'] ?? val['sessions'],
-                ) ??
-                0;
-            final lastRead = _parseDate(val['lastReadAt'] ?? val['updatedAt']);
-            bookStats['readest_$key'] = ReadestBookStats(
-              totalMinutes: mins,
-              totalPages: pages,
-              sessionsCount: count,
-              lastReadAt: lastRead,
-            );
-          });
-        } else if (rawBooks is List) {
-          for (final item in rawBooks) {
-            if (item is! Map<String, dynamic>) continue;
-            final key = _firstNonEmpty([
-              item['bookHash']?.toString(),
-              item['bookId']?.toString(),
-              item['title']?.toString(),
-            ]);
-            if (key.isEmpty) continue;
-            final stat = ReadestBookStats(
-              totalMinutes: _parseDurationMinutes(item),
-              totalPages: _parsePositiveInt(
-                    item['totalPages'] ?? item['pagesRead'] ?? item['pages'],
-                  ) ??
-                  0,
-              sessionsCount: _parsePositiveInt(
-                    item['sessionsCount'] ?? item['sessionCount'],
-                  ) ??
-                  0,
-              lastReadAt: _parseDate(item['lastReadAt'] ?? item['updatedAt']),
-            );
-            bookStats['readest_$key'] = stat;
-            final titleKey = normalizeKey(item['title']?.toString() ?? '');
-            if (titleKey.isNotEmpty) {
-              bookStats[titleKey] = stat;
-            }
+        // Aggregate events by (bookMd5, calendarDay) so 20k page-turns become clean sessions.
+        final dayBuckets = <String, _DayBucket>{};
+        final bookTotals = <String, _BookAgg>{};
+        final events = decoded['events'] as List;
+
+        for (final ev in events) {
+          if (ev is! Map<String, dynamic>) continue;
+          final md5 = _firstNonEmpty([
+            ev['bookMd5']?.toString(),
+            ev['hash']?.toString(),
+            ev['bookId']?.toString(),
+          ]);
+          if (md5.isEmpty) continue;
+          final startRaw = ev['startTime'] ?? ev['timestamp'] ?? ev['date'];
+          final date = _parseDate(startRaw);
+          if (date == null) continue;
+          final local = date.toLocal();
+          final dayKey =
+              '$md5::${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+
+          final durSec = ((ev['duration'] as num?)?.toInt() ?? 0).clamp(0, 3600);
+          final page = (ev['page'] as num?)?.toInt() ?? 0;
+          final totalPages = (ev['totalPages'] as num?)?.toInt() ?? 0;
+
+          final bucket = dayBuckets.putIfAbsent(
+            dayKey,
+            () => _DayBucket(
+              bookMd5: md5,
+              day: DateTime(local.year, local.month, local.day),
+            ),
+          );
+          bucket.seconds += durSec;
+          if (page > 0) bucket.pages.add(page);
+
+          final agg = bookTotals.putIfAbsent(md5, () => _BookAgg());
+          agg.seconds += durSec;
+          if (page > 0) agg.pages.add(page);
+          if (page > agg.maxPage) agg.maxPage = page;
+          if (totalPages > agg.maxTotalPages) agg.maxTotalPages = totalPages;
+          agg.days.add(DateTime(local.year, local.month, local.day));
+          if (agg.lastReadAt == null || local.isAfter(agg.lastReadAt!)) {
+            agg.lastReadAt = local;
           }
         }
+
+        dayBuckets.forEach((_, b) {
+          final mins = (b.seconds / 60).round();
+          if (mins <= 0 && b.pages.isEmpty) return;
+          final meta = metaByMd5[b.bookMd5];
+          sessions.add(
+            ParsedReadestSession(
+              externalBookId: 'readest_${b.bookMd5}',
+              bookTitle: meta?.title ?? '',
+              date: b.day,
+              minutesSpent: mins.clamp(1, 720),
+              pagesRead: b.pages.length.clamp(0, 2000),
+            ),
+          );
+        });
+
+        bookTotals.forEach((md5, agg) {
+          final meta = metaByMd5[md5];
+          final stat = ReadestBookStats(
+            totalMinutes: (agg.seconds / 60).round(),
+            totalPages: agg.pages.length,
+            sessionsCount: agg.days.length,
+            lastReadAt: agg.lastReadAt,
+          );
+          bookStats['readest_$md5'] = stat;
+          bookStats[md5] = stat;
+          if (meta != null && meta.title.isNotEmpty) {
+            bookStats[normalizeKey(meta.title)] = stat;
+          }
+
+          // Skip scratch PDFs with empty authors (e.g. "DEPLOY_STEPS") when creating new library entries.
+          if (meta != null &&
+              meta.title.isNotEmpty &&
+              meta.authors.isNotEmpty) {
+            final totalUnits = agg.maxTotalPages > 0 ? agg.maxTotalPages : 300;
+            final progress = agg.maxTotalPages > 0
+                ? (agg.maxPage / agg.maxTotalPages).clamp(0.0, 1.0)
+                : 0.0;
+            parsedBooks.add(
+              ParsedReadestBook(
+                externalId: 'readest_$md5',
+                title: meta.title,
+                author: meta.authors,
+                format: BookFormat.ebook,
+                progressFraction: progress,
+                totalUnits: totalUnits,
+                stats: stat,
+                source: 'Readest Statistics',
+              ),
+            );
+          }
+        });
+
+        return ReadestParseBundle(
+          books: parsedBooks,
+          sessions: sessions,
+          bookStats: bookStats,
+        );
+      }
+
+      // Path B: Session / summary JSON format.
+      final rawSessions = decoded['sessions'] ?? decoded['readingSessions'];
+      if (rawSessions is List) {
+        for (final item in rawSessions) {
+          if (item is! Map<String, dynamic>) continue;
+          final date = _parseDate(
+                item['date'] ??
+                    item['startTime'] ??
+                    item['startedAt'] ??
+                    item['timestamp'],
+              ) ??
+              DateTime.now();
+          final mins = _parseDurationMinutes(item);
+          final pages = _parsePositiveInt(
+                item['pagesRead'] ?? item['pages'] ?? item['pagesDelta'],
+              ) ??
+              0;
+          if (mins <= 0 && pages <= 0) continue;
+          final bId = _firstNonEmpty([
+            item['bookMd5']?.toString(),
+            item['bookHash']?.toString(),
+            item['bookId']?.toString(),
+            item['hash']?.toString(),
+          ]);
+          final bTitle = _firstNonEmpty([
+            item['bookTitle']?.toString(),
+            item['title']?.toString(),
+          ]);
+          sessions.add(
+            ParsedReadestSession(
+              externalBookId: bId.isNotEmpty ? 'readest_$bId' : '',
+              bookTitle: bTitle,
+              date: date,
+              minutesSpent: mins.clamp(1, 720),
+              pagesRead: pages.clamp(0, 2000),
+            ),
+          );
+        }
+      }
+
+      final rawBooks = decoded['bookStatistics'] ?? decoded['books'];
+      if (rawBooks is Map<String, dynamic>) {
+        rawBooks.forEach((key, val) {
+          if (val is! Map<String, dynamic>) return;
+          bookStats['readest_$key'] = ReadestBookStats(
+            totalMinutes: _parseDurationMinutes(val),
+            totalPages: _parsePositiveInt(
+                  val['totalPages'] ?? val['pagesRead'] ?? val['pages'],
+                ) ??
+                0,
+            sessionsCount: _parsePositiveInt(
+                  val['sessionsCount'] ?? val['sessionCount'] ?? val['sessions'],
+                ) ??
+                0,
+            lastReadAt: _parseDate(val['lastReadAt'] ?? val['updatedAt']),
+          );
+        });
       }
 
       // Roll up sessions into per-book stats if no explicit aggregate map existed.
@@ -666,7 +810,11 @@ class ReadestImportService {
         });
       }
 
-      return ReadestParseBundle(sessions: sessions, bookStats: bookStats);
+      return ReadestParseBundle(
+        books: parsedBooks,
+        sessions: sessions,
+        bookStats: bookStats,
+      );
     } catch (e) {
       return ReadestParseBundle(
         notices: ['Could not parse Readest statistics JSON: $e'],
@@ -722,14 +870,11 @@ class ReadestImportService {
     String currentChapter = 'Obsidian note';
     final buffer = <String>[];
     final noteBuffer = <String>[];
+    DateTime? currentDate;
 
     void flush() {
-      final rawQuote = buffer
-          .join(' ')
-          .replaceAll(RegExp(r'\s*\^[a-zA-Z0-9-]+$'), '')
-          .replaceAll(RegExp(r'\[[^\]]*\]\(readest://[^)]+\)'), '')
-          .trim();
-      final rawNote = noteBuffer.join(' ').trim();
+      final rawQuote = _cleanQuoteText(buffer.join(' '));
+      final rawNote = _cleanQuoteText(noteBuffer.join(' '));
       if (rawQuote.length >= 4) {
         quotes.add(
           ParsedReadestQuote(
@@ -737,15 +882,29 @@ class ReadestImportService {
             personalNote: rawNote,
             locationLabel: currentChapter,
             tags: const ['Readest', 'Obsidian'],
+            createdAt: currentDate,
           ),
         );
       }
       buffer.clear();
       noteBuffer.clear();
+      currentDate = null;
     }
+
+    final linkPattern = RegExp(
+      r'\[[^\]]*\]\((?:https?://web\.readest\.com/[^)]+|readest://[^)]+)\)',
+      caseSensitive: false,
+    );
+    final bareUrlPattern = RegExp(
+      r'(?:https?://web\.readest\.com/\S+|readest://\S+)',
+      caseSensitive: false,
+    );
+    final datePattern = RegExp(r'\b(20\d{2}-\d{2}-\d{2})\b');
 
     for (final rawLine in lines) {
       final line = rawLine.trim();
+      if (line.startsWith('<!--') && line.endsWith('-->')) continue;
+
       if (line.startsWith('##')) {
         flush();
         final heading = line.replaceAll(RegExp(r'^#+\s*'), '').trim();
@@ -760,25 +919,53 @@ class ReadestImportService {
         var stripped = line.substring(1).trim();
         // Skip Obsidian callout headers like `[!quote|yellow]`
         if (stripped.startsWith('[!')) {
+          flush();
           final closeIdx = stripped.indexOf(']');
           if (closeIdx != -1) {
+            final header = stripped.substring(0, closeIdx + 1).toLowerCase();
             final rest = stripped.substring(closeIdx + 1).trim();
-            if (rest.isNotEmpty && !stripped.toLowerCase().contains('book details')) {
-              buffer.add(rest);
+            if (rest.isNotEmpty && !header.contains('book details')) {
+              final cleanedRest = _cleanAttributionFromLine(
+                rest,
+                linkPattern,
+                bareUrlPattern,
+                datePattern,
+                (d) => currentDate ??= d,
+              );
+              if (cleanedRest.isNotEmpty) buffer.add(cleanedRest);
             }
           }
           continue;
         }
+
         if (stripped.startsWith('Note:') || stripped.startsWith('**Note:**')) {
           noteBuffer.add(
             stripped.replaceFirst(RegExp(r'^(\*\*Note:\*\*|Note:)\s*'), ''),
           );
           continue;
         }
-        if (stripped.isNotEmpty &&
+
+        // Capture date before stripping attribution link line.
+        final dateMatch = datePattern.firstMatch(stripped);
+        if (dateMatch != null &&
+            (stripped.contains('web.readest.com') ||
+                stripped.contains('readest://') ||
+                stripped.startsWith('Added on '))) {
+          currentDate ??= DateTime.tryParse(dateMatch.group(1)!);
+        }
+
+        final cleaned = _cleanAttributionFromLine(
+          stripped,
+          linkPattern,
+          bareUrlPattern,
+          datePattern,
+          (d) => currentDate ??= d,
+        );
+
+        if (cleaned.isNotEmpty &&
             !stripped.startsWith('Added on ') &&
             !stripped.startsWith('[[readest')) {
-          buffer.add(stripped);
+          buffer.add(cleaned);
         }
       } else if (line.isEmpty && buffer.isNotEmpty) {
         flush();
@@ -786,6 +973,56 @@ class ReadestImportService {
     }
     flush();
     return quotes;
+  }
+
+  /// Removes Readest annotation deep links, dates attached to them, and block IDs.
+  static String _cleanAttributionFromLine(
+    String line,
+    RegExp linkPattern,
+    RegExp bareUrlPattern,
+    RegExp datePattern,
+    void Function(DateTime) onDate,
+  ) {
+    final hasReadestLink =
+        linkPattern.hasMatch(line) || bareUrlPattern.hasMatch(line);
+    var out = line
+        .replaceAll(linkPattern, '')
+        .replaceAll(bareUrlPattern, '')
+        .replaceAll(RegExp(r'\s*\^[a-zA-Z0-9-]+$'), '')
+        .trim();
+
+    if (hasReadestLink) {
+      final dm = datePattern.firstMatch(out);
+      if (dm != null) {
+        final parsed = DateTime.tryParse(dm.group(1)!);
+        if (parsed != null) onDate(parsed);
+        out = out.replaceFirst(
+          RegExp(r'^[\s·•|—–-]*20\d{2}-\d{2}-\d{2}[\s·•|—–-]*'),
+          '',
+        );
+      }
+      out = out.replaceFirst(RegExp(r'^[\s·•|—–-]+'), '').trim();
+    }
+    return out;
+  }
+
+  static String _cleanQuoteText(String raw) {
+    return raw
+        .replaceAll(RegExp(r'\s*\^[a-zA-Z0-9-]+$'), '')
+        .replaceAll(
+          RegExp(
+            r'\[[^\]]*\]\((?:https?://web\.readest\.com/[^)]+|readest://[^)]+)\)',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceFirst(
+          RegExp(r'^[\s·•|—–-]*20\d{2}-\d{2}-\d{2}[\s·•|—–-]*'),
+          '',
+        )
+        .replaceFirst(RegExp(r'^[\s·•|—–-]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   static Map<String, dynamic> _parseSimpleYaml(String yaml) {
@@ -846,7 +1083,12 @@ class ReadestImportService {
 
   static String _flattenYamlValue(dynamic val) {
     if (val == null) return '';
-    if (val is List) return val.map((e) => e.toString().trim()).where((s) => s.isNotEmpty).join(', ');
+    if (val is List) {
+      return val
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .join(', ');
+    }
     return val.toString().trim();
   }
 
@@ -887,10 +1129,15 @@ class ReadestImportService {
   static ShelfStatus? _parseStatus(String raw) {
     final lower = raw.trim().toLowerCase();
     if (lower.isEmpty) return null;
-    if (lower == 'finished' || lower == 'complete' || lower == 'completed' || lower == 'read') {
+    if (lower == 'finished' ||
+        lower == 'complete' ||
+        lower == 'completed' ||
+        lower == 'read') {
       return ShelfStatus.finished;
     }
-    if (lower == 'reading' || lower == 'in-progress' || lower == 'currently-reading') {
+    if (lower == 'reading' ||
+        lower == 'in-progress' ||
+        lower == 'currently-reading') {
       return ShelfStatus.reading;
     }
     if (lower == 'dnf' || lower == 'abandoned' || lower == 'dropped') {
@@ -904,10 +1151,15 @@ class ReadestImportService {
 
   static BookFormat _parseFormat(String raw) {
     final lower = raw.toLowerCase();
-    if (lower.contains('cbz') || lower.contains('cbr') || lower.contains('comic') || lower.contains('manga')) {
+    if (lower.contains('cbz') ||
+        lower.contains('cbr') ||
+        lower.contains('comic') ||
+        lower.contains('manga')) {
       return BookFormat.comic;
     }
-    if (lower.contains('audio') || lower.contains('m4b') || lower.contains('mp3')) {
+    if (lower.contains('audio') ||
+        lower.contains('m4b') ||
+        lower.contains('mp3')) {
       return BookFormat.audiobook;
     }
     if (lower.contains('physical') || lower.contains('print')) {
@@ -927,10 +1179,14 @@ class ReadestImportService {
   static int _parseDurationMinutes(Map<String, dynamic> map) {
     final mins = map['durationMinutes'] ?? map['minutesSpent'] ?? map['minutes'];
     if (mins is num && mins > 0) return mins.round();
-    final secs = map['durationSeconds'] ?? map['totalTimeSeconds'] ?? map['duration'] ?? map['readTime'];
+    final secs = map['durationSeconds'] ??
+        map['totalTimeSeconds'] ??
+        map['duration'] ??
+        map['readTime'];
     if (secs is num && secs > 0) {
-      // Heuristic: values > 3000 in "duration" are almost always seconds.
-      if (secs > 3000 || map.containsKey('durationSeconds') || map.containsKey('totalTimeSeconds')) {
+      if (secs > 3000 ||
+          map.containsKey('durationSeconds') ||
+          map.containsKey('totalTimeSeconds')) {
         return (secs / 60).round().clamp(1, 100000);
       }
       return secs.round();
@@ -946,8 +1202,11 @@ class ReadestImportService {
 
   static DateTime? _parseDate(dynamic raw) {
     if (raw == null) return null;
-    if (raw is int) {
-      return DateTime.fromMillisecondsSinceEpoch(raw > 10000000000 ? raw : raw * 1000);
+    if (raw is num) {
+      final n = raw.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(
+        n > 10000000000 ? n : n * 1000,
+      );
     }
     return DateTime.tryParse(raw.toString());
   }
@@ -976,4 +1235,21 @@ class ReadestImportService {
     }
     return '';
   }
+}
+
+class _DayBucket {
+  _DayBucket({required this.bookMd5, required this.day});
+  final String bookMd5;
+  final DateTime day;
+  int seconds = 0;
+  final Set<int> pages = {};
+}
+
+class _BookAgg {
+  int seconds = 0;
+  final Set<int> pages = {};
+  final Set<DateTime> days = {};
+  int maxPage = 0;
+  int maxTotalPages = 0;
+  DateTime? lastReadAt;
 }

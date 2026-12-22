@@ -25,6 +25,8 @@ class _IntegrationsSettingsSectionState
     extends State<IntegrationsSettingsSection> {
   bool _importing = false;
   bool _syncingObsidian = false;
+  bool _enriching = false;
+  String? _enrichProgress;
   bool _checkingUpdate = false;
   bool _downloadingUpdate = false;
   String? _versionLabel;
@@ -118,6 +120,43 @@ class _IntegrationsSettingsSectionState
                         color: c.inkMuted,
                       ),
                 onTap: () => _showObsidianSheet(context, store),
+              ),
+              const Divider(),
+              ListTile(
+                leading: Icon(
+                  Icons.auto_fix_high_outlined,
+                  size: 20,
+                  color: store.booksNeedingMetadataCount > 0
+                      ? c.forest
+                      : c.inkSecondary,
+                ),
+                title: const Text('Fetch missing covers and info'),
+                subtitle: Text(
+                  _enriching
+                      ? (_enrichProgress ?? 'Searching catalogs...')
+                      : (store.booksNeedingMetadataCount > 0
+                          ? '${store.booksNeedingMetadataCount} ${store.booksNeedingMetadataCount == 1 ? 'book' : 'books'} missing cover or synopsis'
+                          : 'All saved books have covers and synopses'),
+                  style: FolioTheme.figureStyle(
+                    color: c.inkMuted,
+                    size: 12.5,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+                trailing: _enriching
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        Icons.refresh_rounded,
+                        size: 20,
+                        color: c.inkMuted,
+                      ),
+                onTap: _enriching || store.booksNeedingMetadataCount == 0
+                    ? null
+                    : () => _runEnrichMetadata(store),
               ),
               const Divider(),
               Padding(
@@ -677,6 +716,38 @@ class _IntegrationsSettingsSectionState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(msg)),
       );
+    }
+  }
+
+  Future<void> _runEnrichMetadata(FolioStore store) async {
+    setState(() {
+      _enriching = true;
+      _enrichProgress = 'Checking catalogs...';
+    });
+    try {
+      final res = await store.enrichLibraryMetadata(
+        onProgress: (done, total) {
+          if (mounted) {
+            setState(() => _enrichProgress = 'Updating $done of $total');
+          }
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Updated ${res.updated} of ${res.checked} ${res.checked == 1 ? 'book' : 'books'} with covers and info.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _enriching = false;
+          _enrichProgress = null;
+        });
+      }
     }
   }
 

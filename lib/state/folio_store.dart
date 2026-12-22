@@ -737,10 +737,12 @@ class FolioStore extends ChangeNotifier {
     _quotes = _quotes.where((q) => q.bookId != bookId).toList();
     _reviews = _reviews.where((r) => r.bookId != bookId).toList();
     _sessions = _sessions.where((s) => s.bookId != bookId).toList();
+    _readestStats.remove(bookId);
     _saveBooks();
     _saveQuotes();
     _saveReviews();
     _saveSessions();
+    _saveReadestStats();
     notifyListeners();
   }
 
@@ -1106,13 +1108,25 @@ class FolioStore extends ChangeNotifier {
     }
 
     final parsedBooks = <ParsedReadestBook>[];
+    int filesScanned = 0;
     if (_obsidianFolderUri.startsWith('content://')) {
-      final docs =
-          await AndroidNativeService.readMarkdownFilesFromTree(_obsidianFolderUri);
+      final readResult =
+          await AndroidNativeService.readMarkdownFilesFromTreeWithError(
+        _obsidianFolderUri,
+      );
+      if (readResult.error != null) {
+        return BackupImportResult(
+          success: false,
+          message: '${readResult.error} Re-select the folder and try again.',
+        );
+      }
+      final docs = readResult.files;
+      filesScanned = docs.length;
       if (docs.isEmpty) {
         return const BackupImportResult(
           success: false,
-          message: 'No Markdown notes found in the selected folder.',
+          message:
+              '0 .md files found in that folder. Open the book in Readest and tap Push Notes to Obsidian, or re-pick the folder.',
         );
       }
       for (final doc in docs) {
@@ -1135,6 +1149,7 @@ class FolioStore extends ChangeNotifier {
       }
       await for (final entity in dir.list(recursive: true, followLinks: false)) {
         if (entity is File && entity.path.toLowerCase().endsWith('.md')) {
+          filesScanned++;
           try {
             final content = await entity.readAsString();
             final name = entity.uri.pathSegments.last;
@@ -1149,9 +1164,10 @@ class FolioStore extends ChangeNotifier {
     }
 
     if (parsedBooks.isEmpty) {
-      return const BackupImportResult(
+      return BackupImportResult(
         success: false,
-        message: 'No Readest book notes detected in that folder.',
+        message:
+            'Scanned $filesScanned .md ${filesScanned == 1 ? 'file' : 'files'}, but found no Readest book notes.',
       );
     }
 
@@ -1165,7 +1181,13 @@ class FolioStore extends ChangeNotifier {
       await _prefs?.setString(_kObsidianLastSyncKey, now.toIso8601String());
       notifyListeners();
     }
-    return res;
+    return BackupImportResult(
+      success: res.success,
+      message: 'Scanned $filesScanned .md · ${res.message}',
+      booksCount: res.booksCount,
+      quotesCount: res.quotesCount,
+      sessionsCount: res.sessionsCount,
+    );
   }
 
   /// Idempotently merges books, highlights, reading sessions, and per-book
@@ -1250,9 +1272,10 @@ class FolioStore extends ChangeNotifier {
                     ? ShelfStatus.reading
                     : existing.shelf));
 
-        final totalUnits = existing.totalUnits > 1
-            ? existing.totalUnits
-            : incoming.totalUnits;
+        final totalUnits = (existing.totalUnits <= 1 ||
+                (existing.totalUnits == 300 && incoming.totalUnits != 300))
+            ? incoming.totalUnits
+            : existing.totalUnits;
         final incomingUnit = mergedShelf == ShelfStatus.finished
             ? totalUnits
             : (incoming.progressFraction * totalUnits).round();
@@ -1260,8 +1283,17 @@ class FolioStore extends ChangeNotifier {
             ? incomingUnit
             : existing.currentUnit;
         final mergedTags = {...existing.customLists, ...incoming.tags}.toList();
+        final hasPlaceholderSynopsis = existing.synopsis.trim().isEmpty ||
+            existing.synopsis.startsWith('Imported from ') ||
+            existing.synopsis.startsWith('Added manually ');
 
         nextBooks[matchIdx] = existing.copyWith(
+          isbn: existing.isbn.isEmpty ? incoming.isbn : existing.isbn,
+          language:
+              existing.language.isEmpty ? incoming.language : existing.language,
+          synopsis: (hasPlaceholderSynopsis && incoming.synopsis.isNotEmpty)
+              ? incoming.synopsis
+              : existing.synopsis,
           shelf: mergedShelf,
           currentUnit: mergedUnit.clamp(0, totalUnits),
           totalUnits: totalUnits,
@@ -1399,6 +1431,130 @@ class FolioStore extends ChangeNotifier {
       quotesCount: quotesAdded,
       sessionsCount: sessionsAdded,
     );
+  }
+
+  /// Count of library books missing either a cover image or a real synopsis.
+  int get booksNeedingMetadataCount => _books.where(_needsEnrichment).length;
+
+  bool _needsEnrichment(Book b) {
+    final missingCover = b.coverUrl == null || b.coverUrl!.trim().isEmpty;
+    final missingSynopsis = b.synopsis.trim().isEmpty ||
+        b.synopsis.startsWith('Imported from ') ||
+        b.synopsis.startsWith('Added manually ') ||
+        b.synopsis.startsWith('Fetched live from ');
+    return missingCover || missingSynopsis;
+  }
+
+  /// Fetches missing covers, synopses, ISBNs, and genres from Open Library,
+  /// AniList, and Google Books without touching shelf, progress, rating, or quotes.
+  Future<({int updated, int checked})> enrichLibraryMetadata({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final targets = _books.where(_needsEnrichment).toList();
+    if (targets.isEmpty) return (updated: 0, checked: 0);
+
+    int updatedCount = 0;
+    int done = 0;
+    final nextBooks = List<Book>.from(_books);
+
+    for (final book in targets) {
+      done++;
+      onProgress?.call(done, targets.length);
+      try {
+        final cleanTitle = ReadestImportService.cleanTitleForSearch(book.title);
+        final query = cleanTitle.isNotEmpty ? cleanTitle : book.title;
+        final candidates = await _metadataService.searchBooks(query, limit: 6);
+        if (candidates.isEmpty) continue;
+
+        final normTitle = ReadestImportService.normalizeKey(query);
+        final normAuthor = ReadestImportService.normalizeKey(book.author);
+
+        Book? best;
+        int bestScore = -1;
+        for (final cand in candidates) {
+          final ct = ReadestImportService.normalizeKey(
+            ReadestImportService.cleanTitleForSearch(cand.title),
+          );
+          final ca = ReadestImportService.normalizeKey(cand.author);
+          int score = 0;
+          if (ct == normTitle) {
+            score += 6;
+          } else if (ct.contains(normTitle) || normTitle.contains(ct)) {
+            score += 3;
+          }
+          if (normAuthor.isNotEmpty &&
+              normAuthor != 'unknown author' &&
+              ca.isNotEmpty) {
+            final lastWord = normAuthor.split(' ').last;
+            if (ca.contains(lastWord) || normAuthor.contains(ca.split(' ').last)) {
+              score += 4;
+            }
+          }
+          if (cand.coverUrl != null && cand.coverUrl!.isNotEmpty) score += 2;
+          if (cand.synopsis.trim().isNotEmpty &&
+              !cand.synopsis.startsWith('Fetched live from ')) {
+            score += 1;
+          }
+          if (score > bestScore && score >= 4) {
+            bestScore = score;
+            best = cand;
+          }
+        }
+
+        if (best == null) continue;
+        final idx = nextBooks.indexWhere((b) => b.id == book.id);
+        if (idx == -1) continue;
+        final cur = nextBooks[idx];
+        final curMissingCover =
+            cur.coverUrl == null || cur.coverUrl!.trim().isEmpty;
+        final curMissingSyn = cur.synopsis.trim().isEmpty ||
+            cur.synopsis.startsWith('Imported from ') ||
+            cur.synopsis.startsWith('Added manually ') ||
+            cur.synopsis.startsWith('Fetched live from ');
+        final bestHasRealSyn = best.synopsis.trim().isNotEmpty &&
+            !best.synopsis.startsWith('Fetched live from ');
+
+        final nextCover =
+            curMissingCover && best.coverUrl != null && best.coverUrl!.isNotEmpty
+                ? best.coverUrl
+                : cur.coverUrl;
+        final nextSyn = curMissingSyn && bestHasRealSyn
+            ? best.synopsis
+            : cur.synopsis;
+        final nextGenres =
+            (cur.genres.isEmpty || (cur.genres.length == 1 && cur.genres.first == 'General')) &&
+                    best.genres.isNotEmpty
+                ? best.genres
+                : cur.genres;
+
+        final changed = nextCover != cur.coverUrl ||
+            nextSyn != cur.synopsis ||
+            nextGenres != cur.genres ||
+            (cur.isbn.isEmpty && best.isbn.isNotEmpty);
+        if (!changed) continue;
+
+        nextBooks[idx] = cur.copyWith(
+          coverUrl: nextCover,
+          synopsis: nextSyn,
+          genres: nextGenres,
+          isbn: cur.isbn.isEmpty ? best.isbn : cur.isbn,
+          language: cur.language.isEmpty ? best.language : cur.language,
+          publicationYear: best.publicationYear > 1900 && cur.publicationYear == DateTime.now().year
+              ? best.publicationYear
+              : cur.publicationYear,
+        );
+        updatedCount++;
+      } catch (_) {
+        // Keep moving past any transient provider failure for a single title.
+      }
+    }
+
+    if (updatedCount > 0) {
+      _books = nextBooks;
+      _saveBooks();
+      notifyListeners();
+    }
+    return (updated: updatedCount, checked: targets.length);
   }
 
   Future<void> clearAllData() async {

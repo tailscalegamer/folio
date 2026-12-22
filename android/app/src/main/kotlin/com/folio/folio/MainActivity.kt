@@ -147,7 +147,7 @@ class MainActivity : FlutterActivity() {
         out: MutableList<Map<String, String>>,
         depth: Int,
     ) {
-        if (depth > 4 || out.size >= 500) return
+        if (depth > 6 || out.size >= 500) return
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -161,7 +161,10 @@ class MainActivity : FlutterActivity() {
                 val mime = cursor.getString(2) ?: ""
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                     collectMarkdownDocs(treeUri, docId, out, depth + 1)
-                } else if (name.endsWith(".md", ignoreCase = true)) {
+                } else if (
+                    name.endsWith(".md", ignoreCase = true) ||
+                    mime.equals("text/markdown", ignoreCase = true)
+                ) {
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                     try {
                         contentResolver.openInputStream(docUri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->

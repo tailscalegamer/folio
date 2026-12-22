@@ -360,6 +360,71 @@ readest_book_id: "hash_dune"
     expect(UpdateService.compareSemver('v1.0.10', '1.0.10'), 0);
   });
 
+  test('Obsidian parser strips web.readest.com annotation links and dates', () {
+    const md = '''
+---
+title: "The Death of Ivan Ilyich"
+author: "Leo Tolstoy"
+readest_book_id: "b12bc56cd61d40928f710f3dfa799295"
+progress: 40%
+---
+
+## Chapter 4
+> [!quote|yellow]
+> [The Death of Ivan Ilyich](https://web.readest.com/o/book/b12bc56cd61d40928f710f3dfa799295/annotation/6clvqq3?cfi=epubcfi%28%2F6%2F44%2F4%2F72%2C%2F1%3A1050%2C%2F1%3A1197%29) · 2026-12-22 dreadful, terrible act of his dying, he saw, was reduced by all those around him to the level of an accidental unpleasantness, partly an indecency
+''';
+    final parsed = ReadestImportService.parseObsidianMarkdown(md);
+    expect(parsed, isNotNull);
+    expect(parsed!.quotes.length, 1);
+    final q = parsed.quotes.first;
+    expect(q.text, isNot(contains('http')));
+    expect(q.text, isNot(contains('web.readest.com')));
+    expect(q.text, isNot(contains('2026-12-22')));
+    expect(
+      q.text,
+      'dreadful, terrible act of his dying, he saw, was reduced by all those around him to the level of an accidental unpleasantness, partly an indecency',
+    );
+    expect(q.createdAt, DateTime(2026, 12, 22));
+  });
+
+  test('Readest books+events statistics.json aggregates sessions and skips empty-author files', () async {
+    final raw = jsonEncode({
+      'books': [
+        {
+          'bookMd5': 'md5_run',
+          'title': 'The Perfect Run',
+          'authors': 'Maxime J. Durand (Void Herald)',
+        },
+        {
+          'bookMd5': 'md5_scratch',
+          'title': 'DEPLOY_STEPS',
+          'authors': '',
+        },
+      ],
+      'events': [
+        {'bookMd5': 'md5_run', 'page': 10, 'startTime': 1782293583, 'duration': 600, 'totalPages': 500},
+        {'bookMd5': 'md5_run', 'page': 11, 'startTime': 1782294183, 'duration': 600, 'totalPages': 500},
+        {'bookMd5': 'md5_run', 'page': 250, 'startTime': 1782379983, 'duration': 1800, 'totalPages': 500},
+        {'bookMd5': 'md5_scratch', 'page': 1, 'startTime': 1782293583, 'duration': 120, 'totalPages': 3},
+      ],
+    });
+
+    final bundle = ReadestImportService.parseReadestStatisticsJson(raw);
+    expect(bundle.books.length, 1);
+    expect(bundle.books.first.title, 'The Perfect Run');
+    expect(bundle.books.first.stats?.totalMinutes, 50);
+    expect(bundle.books.first.stats?.totalPages, 3);
+    expect(bundle.books.first.stats?.sessionsCount, 2);
+    expect(bundle.books.first.progressFraction, closeTo(0.5, 0.01));
+    expect(ReadestImportService.cleanTitleForSearch('The Perfect Run (Unabridged Penguin)'), 'The Perfect Run');
+
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    await store.importReadestBundle(bundle, sourceLabel: 'Readest statistics');
+    expect(store.libraryBooks.length, 1);
+    expect(store.booksNeedingMetadataCount, 1);
+    expect(store.readestStatsForBook('readest_md5_run')?.totalMinutes, 50);
+  });
+
   test('CompositeBookService ranks exact cover matches first and merges duplicates', () {
     const gbIrrelevant = Book(
       id: 'gb_noise',

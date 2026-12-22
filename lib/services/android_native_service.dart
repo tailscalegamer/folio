@@ -41,18 +41,19 @@ class AndroidNativeService {
   }
 
   /// Reads `.md` files recursively from a persisted Android SAF folder URI.
-  /// Returns a list of `{name, content}` maps.
-  static Future<List<Map<String, String>>> readMarkdownFilesFromTree(
-    String treeUri,
-  ) async {
-    if (!isAndroid) return const [];
+  /// Returns `(files, error)` so UI can show expired-permission errors clearly.
+  static Future<({List<Map<String, String>> files, String? error})>
+      readMarkdownFilesFromTreeWithError(String treeUri) async {
+    if (!isAndroid) return (files: const <Map<String, String>>[], error: null);
     try {
       final raw = await _channel.invokeMethod<List<dynamic>>(
         'readMarkdownFilesFromTree',
         {'uri': treeUri},
       );
-      if (raw == null) return const [];
-      return raw
+      if (raw == null) {
+        return (files: const <Map<String, String>>[], error: null);
+      }
+      final files = raw
           .whereType<Map<dynamic, dynamic>>()
           .map(
             (entry) => {
@@ -61,9 +62,25 @@ class AndroidNativeService {
             },
           )
           .toList();
-    } catch (_) {
-      return const [];
+      return (files: files, error: null);
+    } on PlatformException catch (e) {
+      return (
+        files: const <Map<String, String>>[],
+        error: e.message ?? 'Could not read folder (permission may have expired).',
+      );
+    } catch (e) {
+      return (
+        files: const <Map<String, String>>[],
+        error: 'Could not read folder: $e',
+      );
     }
+  }
+
+  static Future<List<Map<String, String>>> readMarkdownFilesFromTree(
+    String treeUri,
+  ) async {
+    final res = await readMarkdownFilesFromTreeWithError(treeUri);
+    return res.files;
   }
 
   /// Downloads an APK from [url] into app cache and launches Android's package installer.
