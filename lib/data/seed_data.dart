@@ -65,6 +65,19 @@ class SeedData {
     'Biography',
   ];
 
+  static const List<({String code, String label})> supportedLanguages = [
+    (code: '', label: 'Any'),
+    (code: 'bn', label: 'বাংলা'),
+    (code: 'en', label: 'English'),
+    (code: 'ja', label: '日本語'),
+    (code: 'ko', label: '한국어'),
+    (code: 'zh', label: '中文'),
+    (code: 'hi', label: 'हिन्दी'),
+    (code: 'ar', label: 'العربية'),
+    (code: 'fr', label: 'Français'),
+    (code: 'es', label: 'Español'),
+  ];
+
   /// Optional UI-only preview items shown ONLY when the user explicitly toggles
   /// "Preview social layout" on the Social tab before connecting a backend server.
   static List<FriendActivity> socialPreviewActivity() => const [

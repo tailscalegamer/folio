@@ -223,10 +223,48 @@ class ProfileScreen extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: Icon(Icons.public_rounded, color: c.forest),
-                  title: const Text('Metadata & Cover Thumbnails'),
+                  leading: Icon(Icons.key_rounded, color: store.hasGoogleBooksApiKey ? c.forest : c.gold),
+                  title: const Text('Google Books API Key (Optional)'),
                   subtitle: Text(
-                    '${store.metadataProviderName} + ${store.coversProviderName} (free, no key). Manual entry fallback enabled.',
+                    store.hasGoogleBooksApiKey
+                        ? 'Configured locally on this device (not in backups)'
+                        : 'Add a free key for better Bangla & non-English results',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showGoogleBooksKeySheet(context, store),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.public_rounded, color: c.forest),
+                  title: const Text('Active Catalogs & Covers'),
+                  subtitle: Text(
+                    '${store.metadataProviderName}. AniList powers Light Novels & Manga with no key needed.',
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Default Search Language',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 6,
+                        children: SeedData.supportedLanguages.map((lang) {
+                          final active = store.preferredLanguage == lang.code;
+                          return ChoiceChip(
+                            label: Text(lang.label),
+                            selected: active,
+                            onSelected: (_) => store.setPreferredLanguage(lang.code),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ),
                 ),
                 const Divider(height: 1),
@@ -673,6 +711,105 @@ class ProfileScreen extends StatelessWidget {
       },
     );
     jsonCtrl.dispose();
+  }
+
+  Future<void> _showGoogleBooksKeySheet(
+    BuildContext context,
+    FolioStore store,
+  ) async {
+    final keyCtrl = TextEditingController(text: store.googleBooksApiKey);
+    bool obscure = true;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final c = ctx.folio;
+        return StatefulBuilder(
+          builder: (ctx, setModal) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Google Books API Key',
+                    style: Theme.of(ctx).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Optional — improves Bangla (bn) and non-English book search & covers. Stored only on this device and never included in exported JSON backups.',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: keyCtrl,
+                    obscureText: obscure,
+                    decoration: InputDecoration(
+                      labelText: 'API Key',
+                      hintText: 'AIza...',
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 19,
+                        ),
+                        onPressed: () => setModal(() => obscure = !obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      if (store.hasGoogleBooksApiKey)
+                        TextButton(
+                          onPressed: () {
+                            store.setGoogleBooksApiKey('');
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Google Books API key removed.'),
+                              ),
+                            );
+                          },
+                          child: const Text('Remove'),
+                        ),
+                      const Spacer(),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: c.forest),
+                        onPressed: () {
+                          store.setGoogleBooksApiKey(keyCtrl.text);
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                keyCtrl.text.trim().isEmpty
+                                    ? 'Google Books API key cleared.'
+                                    : 'Google Books API key saved locally.',
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('Save Key'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    keyCtrl.dispose();
   }
 }
 

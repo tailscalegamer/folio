@@ -42,7 +42,12 @@ class _FakeMetadataService implements BookMetadataService {
   }
 
   @override
-  Future<List<Book>> searchBooks(String query, {int limit = 16}) async =>
+  Future<List<Book>> searchBooks(
+    String query, {
+    int limit = 16,
+    String? languageCode,
+    SearchMode mode = SearchMode.books,
+  }) async =>
       const [];
 }
 
@@ -78,16 +83,21 @@ void main() {
     expect(store.libraryBooks.first.totalUnits, 600);
     expect(store.libraryBooks.first.audioSpeed, 1.5);
 
-    // Edit book properties freely
+    // Edit book properties freely (including multilingual title fields)
     store.updateBook(
       store.bookById(fetched.id)!.copyWith(
         title: 'The Shadow of the Wind (Unabridged)',
+        language: 'bn',
+        originalTitle: 'ছায়ার বাতাস',
+        alternateTitles: const ['La Sombra del Viento'],
         genres: const ['Mystery', 'Historical Fiction'],
         moods: const ['Atmospheric', 'Dark'],
         customLists: const ['Favorites'],
       ),
     );
     expect(store.bookById(fetched.id)!.title, contains('Unabridged'));
+    expect(store.bookById(fetched.id)!.language, 'bn');
+    expect(store.bookById(fetched.id)!.originalTitle, 'ছায়ার বাতাস');
     expect(store.bookById(fetched.id)!.customLists, contains('Favorites'));
 
     // Logging real progress drives streak + pages + monthly stats
@@ -108,9 +118,11 @@ void main() {
     expect(store.libraryBooks.length, 2);
     expect(store.finishedCountThisYear, 1);
 
-    // Export reusable JSON backup, wipe active data, and restore cleanly
+    // Google Books API key stays local and is NEVER exported in JSON backups
+    store.setGoogleBooksApiKey('SECRET_TEST_KEY_123');
     final backupJson = store.exportBackupJson();
     expect(backupJson, contains('"schemaVersion": 2'));
+    expect(backupJson, isNot(contains('SECRET_TEST_KEY_123')));
     await store.clearAllData();
     expect(store.libraryBooks, isEmpty);
     expect(store.sessions, isEmpty);
@@ -120,6 +132,7 @@ void main() {
     expect(store.libraryBooks.length, 2);
     expect(store.finishedCountThisYear, 1);
     expect(store.bookById(fetched.id)!.format, BookFormat.audiobook);
+    expect(store.bookById(fetched.id)!.originalTitle, 'ছায়ার বাতাস');
   });
 
   testWidgets('Onboarding, empty states, Profile, and honest Social screen render',

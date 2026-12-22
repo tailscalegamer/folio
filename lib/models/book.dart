@@ -155,6 +155,10 @@ class Book {
     this.finishedDate,
     this.recommendedBecause,
     this.inLibrary = true,
+    this.language = '',
+    this.originalTitle,
+    this.alternateTitles = const [],
+    this.sourceProvider,
   });
 
   final String id;
@@ -176,8 +180,7 @@ class Book {
   final int coverPrimaryHex;
   final int coverAccentHex;
   final CoverMotif coverMotif;
-  /// Real network cover image URL (e.g., from Open Library Covers API).
-  /// Falls back cleanly to a typographic cover when null or unavailable.
+  /// Real network cover image URL or offline base64 data URI.
   final String? coverUrl;
   final double? userRating; // Half-star increments: 0.5 .. 5.0
   final double communityRating;
@@ -187,6 +190,14 @@ class Book {
   final DateTime? finishedDate;
   final String? recommendedBecause;
   final bool inLibrary;
+  /// ISO 639-1 language code (e.g., 'en', 'bn', 'ja', 'ko', 'hi', 'ar').
+  final String language;
+  /// Original script / native title (e.g., Japanese or Bangla original title).
+  final String? originalTitle;
+  /// Romanized / translated / synonym titles for multilingual search.
+  final List<String> alternateTitles;
+  /// Metadata origin ('AniList', 'Google Books', 'Open Library', 'Manual').
+  final String? sourceProvider;
 
   double get progress {
     if (totalUnits <= 0) return 0;
@@ -248,6 +259,11 @@ class Book {
     DateTime? finishedDate,
     bool clearFinishedDate = false,
     bool? inLibrary,
+    String? language,
+    String? originalTitle,
+    bool clearOriginalTitle = false,
+    List<String>? alternateTitles,
+    String? sourceProvider,
   }) {
     final nextTotal = (totalUnits ?? this.totalUnits).clamp(1, 10000);
     return Book(
@@ -278,6 +294,10 @@ class Book {
       finishedDate: clearFinishedDate ? null : (finishedDate ?? this.finishedDate),
       recommendedBecause: recommendedBecause,
       inLibrary: inLibrary ?? this.inLibrary,
+      language: language ?? this.language,
+      originalTitle: clearOriginalTitle ? null : (originalTitle ?? this.originalTitle),
+      alternateTitles: alternateTitles ?? this.alternateTitles,
+      sourceProvider: sourceProvider ?? this.sourceProvider,
     );
   }
 
@@ -309,6 +329,10 @@ class Book {
         'finishedDate': finishedDate?.toIso8601String(),
         'recommendedBecause': recommendedBecause,
         'inLibrary': inLibrary,
+        'language': language,
+        'originalTitle': originalTitle,
+        'alternateTitles': alternateTitles,
+        'sourceProvider': sourceProvider,
       };
 
   factory Book.fromJson(Map<String, dynamic> json) => Book(
@@ -346,6 +370,11 @@ class Book {
             : null,
         recommendedBecause: json['recommendedBecause'] as String?,
         inLibrary: (json['inLibrary'] as bool?) ?? true,
+        language: (json['language'] as String?) ?? '',
+        originalTitle: json['originalTitle'] as String?,
+        alternateTitles:
+            List<String>.from(json['alternateTitles'] as List? ?? const []),
+        sourceProvider: json['sourceProvider'] as String?,
       );
 }
 

@@ -3,14 +3,35 @@ import 'package:http/http.dart' as http;
 
 import '../models/book.dart';
 
+enum SearchMode {
+  books,
+  lightNovelsAndManga,
+}
+
+extension SearchModeX on SearchMode {
+  String get label {
+    switch (this) {
+      case SearchMode.books:
+        return 'Books';
+      case SearchMode.lightNovelsAndManga:
+        return 'LN & Manga';
+    }
+  }
+}
+
 /// Swappable interface for fetching book metadata & cover thumbnails from
-/// external catalogs (Open Library, Google Books, Hardcover, or custom API).
+/// external catalogs (Google Books, AniList, Open Library, or custom API).
 abstract class BookMetadataService {
   String get providerName;
 
   String get coversProviderName;
 
-  Future<List<Book>> searchBooks(String query, {int limit = 16});
+  Future<List<Book>> searchBooks(
+    String query, {
+    int limit = 16,
+    String? languageCode,
+    SearchMode mode = SearchMode.books,
+  });
 
   Future<Book?> fetchByIsbn(String isbn);
 }
@@ -53,18 +74,30 @@ class OpenLibraryService implements BookMetadataService {
   }
 
   @override
-  Future<List<Book>> searchBooks(String query, {int limit = 16}) async {
+  Future<List<Book>> searchBooks(
+    String query, {
+    int limit = 16,
+    String? languageCode,
+    SearchMode mode = SearchMode.books,
+  }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
 
     try {
+      final params = <String, String>{
+        'q': trimmed,
+        'limit': '$limit',
+        'fields':
+            'key,title,author_name,first_publish_year,isbn,cover_i,number_of_pages_median,subject,ratings_average,ratings_count,first_sentence,language',
+      };
+      // Open Library uses ISO 639-2/B codes for its `language` parameter.
+      final olLang = _toOpenLibraryLang(languageCode);
+      if (olLang != null) {
+        params['language'] = olLang;
+      }
+
       final uri = Uri.parse('$_baseUrl/search.json').replace(
-        queryParameters: {
-          'q': trimmed,
-          'limit': '$limit',
-          'fields':
-              'key,title,author_name,first_publish_year,isbn,cover_i,number_of_pages_median,subject,ratings_average,ratings_count,first_sentence',
-        },
+        queryParameters: params,
       );
       final resp = await _client.get(uri).timeout(_timeout);
       if (resp.statusCode != 200) return const [];
@@ -116,7 +149,9 @@ class OpenLibraryService implements BookMetadataService {
             title: title,
             author: authors.isEmpty ? 'Unknown Author' : authors.first,
             isbn: primaryIsbn,
-            format: BookFormat.physical,
+            format: mode == SearchMode.lightNovelsAndManga
+                ? BookFormat.comic
+                : BookFormat.physical,
             shelf: ShelfStatus.tbr,
             totalUnits: pages > 0 ? pages.clamp(1, 3000) : 250,
             currentUnit: 0,
@@ -140,12 +175,39 @@ class OpenLibraryService implements BookMetadataService {
             ratingsCount: count,
             recommendedBecause: 'Open Library',
             inLibrary: false,
+            language: languageCode ?? '',
+            sourceProvider: 'Open Library',
           ),
         );
       }
       return results;
     } catch (_) {
       return const [];
+    }
+  }
+
+  static String? _toOpenLibraryLang(String? iso2) {
+    switch (iso2) {
+      case 'bn':
+        return 'ben';
+      case 'en':
+        return 'eng';
+      case 'ja':
+        return 'jpn';
+      case 'ko':
+        return 'kor';
+      case 'zh':
+        return 'chi';
+      case 'hi':
+        return 'hin';
+      case 'ar':
+        return 'ara';
+      case 'fr':
+        return 'fre';
+      case 'es':
+        return 'spa';
+      default:
+        return null;
     }
   }
 
@@ -238,6 +300,7 @@ class OpenLibraryService implements BookMetadataService {
         ratingsCount: 0,
         recommendedBecause: 'ISBN lookup',
         inLibrary: false,
+        sourceProvider: 'Open Library',
       );
     } catch (_) {
       return null;

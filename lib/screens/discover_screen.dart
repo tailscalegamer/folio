@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/seed_data.dart';
 import '../models/book.dart';
+import '../services/book_api_service.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import '../widgets/barcode_scanner_sheet.dart';
@@ -20,6 +21,8 @@ class DiscoverScreen extends StatefulWidget {
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
   final _searchCtrl = TextEditingController();
+  SearchMode _mode = SearchMode.books;
+  String? _languageOverride;
   bool _loading = false;
   List<Book> _results = const [];
   String? _statusMessage;
@@ -36,11 +39,17 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     return RegExp(r'^\d{9}[\dXx]$|^\d{13}$').hasMatch(cleaned);
   }
 
-  /// Tries ISBN lookup first when query is an ISBN, then title/author search.
+  String _effectiveLanguage(FolioStore store) =>
+      _languageOverride ?? store.preferredLanguage;
+
+  /// Tries ISBN lookup first when query is an ISBN, then routes by mode:
+  /// - Books: Google Books (Bangla/multilingual) + Open Library fallback
+  /// - LN & Manga: AniList GraphQL (English/Romaji/Native) + Google Books fallback
   Future<void> _search(String query, {String? topicLabel}) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
     final store = FolioScope.of(context);
+    final lang = _effectiveLanguage(store);
     setState(() {
       _loading = true;
       _activeTopic = topicLabel;
@@ -54,21 +63,39 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       final isbnMatch = await store.lookupByIsbnOnline(trimmed);
       if (isbnMatch != null) {
         results.add(isbnMatch);
-        message = 'ISBN match from ${store.metadataProviderName}';
+        message = 'ISBN match from ${isbnMatch.sourceProvider ?? store.metadataProviderName}';
       } else {
-        // Fallback to title/query search before offering manual entry
-        final fallback = await store.searchOnline(trimmed);
+        final fallback = await store.searchOnline(
+          trimmed,
+          languageCode: lang.isEmpty ? null : lang,
+          mode: _mode,
+        );
         results.addAll(fallback);
         message = fallback.isEmpty
-            ? 'No ISBN or title match on ${store.metadataProviderName}. Try manual entry below.'
-            : '${fallback.length} results from ${store.metadataProviderName}';
+            ? 'No ISBN or title match found. Try manual entry below.'
+            : '${fallback.length} results found';
       }
     } else {
-      final found = await store.searchOnline(trimmed);
+      final found = await store.searchOnline(
+        trimmed,
+        languageCode: lang.isEmpty ? null : lang,
+        mode: _mode,
+      );
       results.addAll(found);
-      message = found.isEmpty
-          ? 'No match for "$trimmed" on ${store.metadataProviderName}. Try adding it manually below.'
-          : '${found.length} books from ${store.metadataProviderName}';
+      if (found.isEmpty) {
+        message = _mode == SearchMode.lightNovelsAndManga
+            ? 'No matches on AniList for "$trimmed". Try Books mode or Manual Entry.'
+            : (lang == 'bn' && !store.hasGoogleBooksApiKey
+                ? 'No Bangla matches found. Add a free Google Books API key in Profile → APIs & Data for stronger Bangla search, or add manually.'
+                : 'No match for "$trimmed". Try adding it manually below.');
+      } else {
+        final srcLabel = _mode == SearchMode.lightNovelsAndManga
+            ? 'AniList'
+            : (store.hasGoogleBooksApiKey
+                ? 'Google Books & Open Library'
+                : 'Open Library & Google Books');
+        message = '${found.length} results from $srcLabel';
+      }
     }
 
     if (!mounted) return;
@@ -94,6 +121,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   Widget build(BuildContext context) {
     final store = FolioScope.of(context);
     final c = context.folio;
+    final activeLang = _effectiveLanguage(store);
 
     final visible = _results
         .where((b) => !b.contentWarnings.any(store.excludedWarnings.contains))
@@ -114,7 +142,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         children: [
                           Text('Discover', style: Theme.of(context).textTheme.displaySmall),
                           Text(
-                            'ISBN first → Title search → Manual fallback',
+                            _mode == SearchMode.lightNovelsAndManga
+                                ? 'AniList · English, Romaji & Native titles'
+                                : 'Google Books + Open Library · ISBN → Title → Manual',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium,
@@ -133,10 +163,40 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ),
             ),
 
+            // Mode switcher: Books vs Light Novels & Manga
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+                child: SegmentedButton<SearchMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: SearchMode.books,
+                      icon: Icon(Icons.menu_book_rounded, size: 17),
+                      label: Text('Books & Bangla'),
+                    ),
+                    ButtonSegment(
+                      value: SearchMode.lightNovelsAndManga,
+                      icon: Icon(Icons.auto_stories_rounded, size: 17),
+                      label: Text('LN & Manga'),
+                    ),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (sel) {
+                    setState(() {
+                      _mode = sel.first;
+                    });
+                    if (_searchCtrl.text.trim().isNotEmpty) {
+                      _search(_searchCtrl.text);
+                    }
+                  },
+                ),
+              ),
+            ),
+
             // Search bar
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -145,7 +205,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         onChanged: (_) => setState(() {}),
                         onSubmitted: (v) => _search(v),
                         decoration: InputDecoration(
-                          hintText: 'ISBN, title, or author...',
+                          hintText: _mode == SearchMode.lightNovelsAndManga
+                              ? 'Title in English, Romaji, or Japanese...'
+                              : 'ISBN, title, author, or বাংলা বই...',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _searchCtrl.text.isNotEmpty
                               ? IconButton(
@@ -183,11 +245,38 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ),
             ),
 
-            // Topic chips that query Open Library directly
+            // Language filter chips (useful for Bangla, Hindi, Japanese, Arabic, etc.)
+            if (_mode == SearchMode.books)
+              SliverToBoxAdapter(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+                  child: Row(
+                    children: SeedData.supportedLanguages.map((lang) {
+                      final active = activeLang == lang.code;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 7),
+                        child: FilterChip(
+                          label: Text(lang.label),
+                          selected: active,
+                          onSelected: (_) {
+                            setState(() => _languageOverride = lang.code);
+                            if (_searchCtrl.text.trim().isNotEmpty) {
+                              _search(_searchCtrl.text);
+                            }
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+
+            // Topic chips
             SliverToBoxAdapter(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                 child: Row(
                   children: SeedData.discoverTopics.map((topic) {
                     final active = _activeTopic == topic;
@@ -198,7 +287,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         selected: active,
                         onSelected: (_) {
                           _searchCtrl.text = topic;
-                          _search('subject:$topic', topicLabel: topic);
+                          _search(
+                            _mode == SearchMode.lightNovelsAndManga
+                                ? topic
+                                : 'subject:$topic',
+                            topicLabel: topic,
+                          );
                         },
                       ),
                     );
@@ -208,15 +302,19 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             ),
 
             if (_loading)
-              const SliverFillRemaining(
+              SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 12),
-                      Text('Searching Open Library...'),
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(
+                        _mode == SearchMode.lightNovelsAndManga
+                            ? 'Searching AniList...'
+                            : 'Searching Google Books & Open Library...',
+                      ),
                     ],
                   ),
                 ),
@@ -236,19 +334,30 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           color: c.surfaceMuted,
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(Icons.explore_outlined, size: 32, color: c.forest),
+                        child: Icon(
+                          _mode == SearchMode.lightNovelsAndManga
+                              ? Icons.auto_stories_outlined
+                              : Icons.explore_outlined,
+                          size: 32,
+                          color: c.forest,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Text(
                         _statusMessage == null
-                            ? 'Search real books & covers'
+                            ? (_mode == SearchMode.lightNovelsAndManga
+                                ? 'Search Light Novels & Manga'
+                                : 'Search books in any language')
                             : 'No matching edition found',
                         style: Theme.of(context).textTheme.headlineSmall,
+                        textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 8),
                       Text(
                         _statusMessage ??
-                            'Search by ISBN first for exact editions, or by title/author on Open Library. If it still doesn’t match, add it manually below.',
+                            (_mode == SearchMode.lightNovelsAndManga
+                                ? 'Powered by AniList (no API key needed) — returns English display titles alongside Romaji and Japanese/Korean/Chinese originals.'
+                                : 'Try ISBN first for exact editions, or pick a language like বাংলা above. Add a free Google Books API key in Profile → APIs & Data for stronger non-English search.'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
@@ -299,7 +408,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   itemBuilder: (context, i) => _DiscoverRow(book: visible[i]),
                 ),
               ),
-              // Always offer manual entry fallback even when partial results return
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
@@ -350,6 +458,13 @@ class _DiscoverRow extends StatelessWidget {
     final store = FolioScope.of(context);
     final c = context.folio;
     final saved = store.libraryBooks.any((b) => b.id == book.id);
+    final altSubtitle = [
+      if (book.alternateTitles.isNotEmpty) book.alternateTitles.first,
+      if (book.originalTitle != null &&
+          book.originalTitle!.isNotEmpty &&
+          book.originalTitle != book.title)
+        book.originalTitle!,
+    ].join(' · ');
 
     return Card(
       child: InkWell(
@@ -376,6 +491,13 @@ class _DiscoverRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
+                    if (altSubtitle.isNotEmpty)
+                      Text(
+                        altSubtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                      ),
                     Text(
                       book.author,
                       maxLines: 1,
@@ -383,36 +505,47 @@ class _DiscoverRow extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 5),
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (book.communityRating > 0) ...[
                           StarRatingDisplay(rating: book.communityRating, size: 13),
-                          const SizedBox(width: 5),
                           Text(
                             book.communityRating.toStringAsFixed(1),
                             style: TextStyle(fontSize: 11.5, color: c.inkMuted),
                           ),
-                          const SizedBox(width: 8),
                         ],
-                        Text(
-                          '${book.publicationYear} · ${book.lengthSummary}',
-                          style: TextStyle(fontSize: 11.5, color: c.inkMuted),
-                        ),
+                        if (book.sourceProvider != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.surfaceMuted,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              book.sourceProvider!,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: c.forest,
+                              ),
+                            ),
+                          ),
+                        if (book.language.isNotEmpty)
+                          Text(
+                            book.language.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: c.inkMuted,
+                            ),
+                          ),
                       ],
                     ),
-                    if (book.genres.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        book.genres.take(2).join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: c.forest,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),

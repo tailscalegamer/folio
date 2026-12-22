@@ -6,6 +6,8 @@ import '../data/seed_data.dart';
 import '../models/book.dart';
 import '../services/backup_file_service.dart';
 import '../services/book_api_service.dart';
+import '../services/composite_book_service.dart';
+import '../services/google_books_service.dart';
 
 class BackupImportResult {
   const BackupImportResult({
@@ -27,10 +29,16 @@ class FolioStore extends ChangeNotifier {
   FolioStore({
     BookMetadataService? metadataService,
     UserProfile? initialProfile,
-  })  : _metadataService = metadataService ?? OpenLibraryService(),
-        _profile = initialProfile ?? const UserProfile();
+  }) : _profile = initialProfile ?? const UserProfile() {
+    _metadataService = metadataService ??
+        CompositeBookService(
+          googleBooks: GoogleBooksService(
+            apiKeyProvider: () => _googleBooksApiKey,
+          ),
+        );
+  }
 
-  final BookMetadataService _metadataService;
+  late final BookMetadataService _metadataService;
   String get metadataProviderName => _metadataService.providerName;
   String get coversProviderName => _metadataService.coversProviderName;
 
@@ -45,13 +53,15 @@ class FolioStore extends ChangeNotifier {
   static const _kSocialPreviewKey = 'folio_social_preview_v2';
   static const _kBackupSnapshotKey = 'folio_backup_snapshot_v2';
   static const _kLastBackupAtKey = 'folio_last_backup_at_v2';
+  static const _kGoogleBooksApiKey = 'folio_google_books_api_key';
+  static const _kPreferredLanguageKey = 'folio_preferred_language_v2';
 
   SharedPreferences? _prefs;
   bool _loaded = false;
 
   /// Only books the user actually added to their library (persisted locally).
   List<Book> _books = [];
-  /// Transient search/ISBN results from Open Library (not persisted until added).
+  /// Transient search/ISBN results from external APIs (not persisted until added).
   List<Book> _catalogCache = [];
   List<QuoteNote> _quotes = [];
   List<BookReview> _reviews = [];
@@ -67,6 +77,8 @@ class FolioStore extends ChangeNotifier {
   final Set<String> _revealedSpoilers = {};
   DateTime? _lastBackupAt;
   String? _lastBackupPath;
+  String _googleBooksApiKey = const String.fromEnvironment('GOOGLE_BOOKS_API_KEY');
+  String _preferredLanguage = '';
 
   bool get loaded => _loaded;
   UserProfile get profile => _profile;
@@ -75,6 +87,9 @@ class FolioStore extends ChangeNotifier {
   bool get showSocialPreview => _showSocialPreview;
   DateTime? get lastBackupAt => _lastBackupAt;
   String? get lastBackupPath => _lastBackupPath;
+  String get googleBooksApiKey => _googleBooksApiKey;
+  bool get hasGoogleBooksApiKey => _googleBooksApiKey.trim().isNotEmpty;
+  String get preferredLanguage => _preferredLanguage;
   bool get hasBackupSnapshot =>
       (_prefs?.getString(_kBackupSnapshotKey)?.isNotEmpty ?? false);
 
@@ -263,6 +278,11 @@ class FolioStore extends ChangeNotifier {
       if (lastBackupStr != null) {
         _lastBackupAt = DateTime.tryParse(lastBackupStr);
       }
+      final savedKey = prefs.getString(_kGoogleBooksApiKey);
+      if (savedKey != null && savedKey.isNotEmpty) {
+        _googleBooksApiKey = savedKey;
+      }
+      _preferredLanguage = prefs.getString(_kPreferredLanguageKey) ?? '';
       _lastBackupPath = await BackupFileService.backupFilePath();
     } catch (_) {
       // Keep clean empty in-memory state if local storage isn't available.
@@ -530,6 +550,24 @@ class FolioStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stores the user's optional Google Books API key strictly on-device
+  /// (intentionally excluded from exported JSON backups so keys aren't leaked).
+  void setGoogleBooksApiKey(String key) {
+    _googleBooksApiKey = key.trim();
+    if (_googleBooksApiKey.isEmpty) {
+      _prefs?.remove(_kGoogleBooksApiKey);
+    } else {
+      _prefs?.setString(_kGoogleBooksApiKey, _googleBooksApiKey);
+    }
+    notifyListeners();
+  }
+
+  void setPreferredLanguage(String isoCode) {
+    _preferredLanguage = isoCode.trim();
+    _prefs?.setString(_kPreferredLanguageKey, _preferredLanguage);
+    notifyListeners();
+  }
+
   void toggleShowSocialPreview(bool enabled) {
     _showSocialPreview = enabled;
     _prefs?.setBool(_kSocialPreviewKey, _showSocialPreview);
@@ -673,6 +711,8 @@ class FolioStore extends ChangeNotifier {
       coverUrl: effectiveCover,
       finishedDate: shelf == ShelfStatus.finished ? DateTime.now() : null,
       inLibrary: true,
+      language: _preferredLanguage,
+      sourceProvider: 'Manual',
     );
     _books = [newBook, ..._books];
     if (shelf == ShelfStatus.finished) {
@@ -702,8 +742,16 @@ class FolioStore extends ChangeNotifier {
     return remote;
   }
 
-  Future<List<Book>> searchOnline(String query) async {
-    final remote = await _metadataService.searchBooks(query);
+  Future<List<Book>> searchOnline(
+    String query, {
+    String? languageCode,
+    SearchMode mode = SearchMode.books,
+  }) async {
+    final remote = await _metadataService.searchBooks(
+      query,
+      languageCode: languageCode,
+      mode: mode,
+    );
     for (final book in remote) {
       upsertExternalBook(book, notify: false);
     }
