@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/main.dart';
 import 'package:folio/models/book.dart';
 import 'package:folio/services/book_api_service.dart';
+import 'package:folio/services/composite_book_service.dart';
 import 'package:folio/state/folio_store.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -183,5 +184,91 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(find.text('Sample Feed Preview'), findsOneWidget);
+  });
+
+  test('CompositeBookService ranks exact cover matches first and merges duplicates', () {
+    const gbIrrelevant = Book(
+      id: 'gb_noise',
+      title: 'Running Shoes Maintenance Guide',
+      author: 'Someone Else',
+      isbn: '',
+      format: BookFormat.physical,
+      shelf: ShelfStatus.tbr,
+      totalUnits: 250,
+      currentUnit: 0,
+      genres: ['Sports'],
+      moods: [],
+      tropes: [],
+      contentWarnings: [],
+      pace: ReadingPace.medium,
+      publicationYear: 2019,
+      synopsis: 'Fetched live from Google Books.',
+      coverPrimaryHex: 0xFF2B5243,
+      coverAccentHex: 0xFFE5C896,
+      coverMotif: CoverMotif.arch,
+      sourceProvider: 'Google Books',
+    );
+
+    const gbDuplicateNoCover = Book(
+      id: 'gb_dup',
+      title: 'The Perfect Run',
+      author: 'Maxime J. Durand',
+      isbn: '9781000000001',
+      format: BookFormat.physical,
+      shelf: ShelfStatus.tbr,
+      totalUnits: 250,
+      currentUnit: 0,
+      genres: ['General'],
+      moods: [],
+      tropes: [],
+      contentWarnings: [],
+      pace: ReadingPace.medium,
+      publicationYear: 2021,
+      synopsis: 'Ryan Quicksave Romano loops through New Rome with time powers.',
+      coverPrimaryHex: 0xFF2B5243,
+      coverAccentHex: 0xFFE5C896,
+      coverMotif: CoverMotif.arch,
+      sourceProvider: 'Google Books',
+    );
+
+    const olProperWithCover = Book(
+      id: 'ol_exact',
+      title: 'The Perfect Run',
+      author: 'Maxime J. Durand',
+      isbn: '9781000000001',
+      format: BookFormat.physical,
+      shelf: ShelfStatus.tbr,
+      totalUnits: 520,
+      currentUnit: 0,
+      genres: ['Sci-Fi', 'Superhero'],
+      moods: [],
+      tropes: [],
+      contentWarnings: [],
+      pace: ReadingPace.fast,
+      publicationYear: 2021,
+      synopsis: 'Fetched live from Open Library.',
+      coverPrimaryHex: 0xFF3E4A6D,
+      coverAccentHex: 0xFFE9C46A,
+      coverMotif: CoverMotif.orbit,
+      coverUrl: 'https://covers.openlibrary.org/b/id/12345-M.jpg',
+      communityRating: 4.6,
+      ratingsCount: 950,
+      sourceProvider: 'Open Library',
+    );
+
+    final ranked = CompositeBookService.mergeAndRank(
+      const [gbIrrelevant, gbDuplicateNoCover, olProperWithCover],
+      query: 'perfect run',
+    );
+
+    // Merged into 2 items, with "The Perfect Run" first
+    expect(ranked.length, 2);
+    expect(ranked.first.title, 'The Perfect Run');
+    // Best fields kept from BOTH providers: Open Library cover/pages/rating + Google Books real synopsis
+    expect(ranked.first.coverUrl, 'https://covers.openlibrary.org/b/id/12345-M.jpg');
+    expect(ranked.first.totalUnits, 520);
+    expect(ranked.first.synopsis, contains('Ryan Quicksave Romano'));
+    expect(ranked.first.sourceProvider, contains('Open Library'));
+    expect(ranked.first.sourceProvider, contains('Google Books'));
   });
 }

@@ -23,6 +23,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   final _searchCtrl = TextEditingController();
   SearchMode _mode = SearchMode.books;
   String? _languageOverride;
+  String _sourceFilter = 'All';
   bool _loading = false;
   List<Book> _results = const [];
   String? _statusMessage;
@@ -43,7 +44,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _languageOverride ?? store.preferredLanguage;
 
   /// Tries ISBN lookup first when query is an ISBN, then routes by mode:
-  /// - Books: Google Books (Bangla/multilingual) + Open Library fallback
+  /// - Books: Open Library + Google Books, smartly merged & ranked by relevance
   /// - LN & Manga: AniList GraphQL (English/Romaji/Native) + Google Books fallback
   Future<void> _search(String query, {String? topicLabel}) async {
     final trimmed = query.trim();
@@ -53,6 +54,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     setState(() {
       _loading = true;
       _activeTopic = topicLabel;
+      _sourceFilter = 'All';
       _statusMessage = null;
     });
 
@@ -73,7 +75,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         results.addAll(fallback);
         message = fallback.isEmpty
             ? 'No ISBN or title match found. Try manual entry below.'
-            : '${fallback.length} results found';
+            : '${fallback.length} ranked results';
       }
     } else {
       final found = await store.searchOnline(
@@ -89,12 +91,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ? 'No Bangla matches found. Add a free Google Books API key in Profile → APIs & Data for stronger Bangla search, or add manually.'
                 : 'No match for "$trimmed". Try adding it manually below.');
       } else {
-        final srcLabel = _mode == SearchMode.lightNovelsAndManga
-            ? 'AniList'
-            : (store.hasGoogleBooksApiKey
-                ? 'Google Books & Open Library'
-                : 'Open Library & Google Books');
-        message = '${found.length} results from $srcLabel';
+        message = '${found.length} best matches (sorted by relevance & covers)';
       }
     }
 
@@ -123,9 +120,14 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final c = context.folio;
     final activeLang = _effectiveLanguage(store);
 
-    final visible = _results
-        .where((b) => !b.contentWarnings.any(store.excludedWarnings.contains))
-        .toList();
+    final visible = _results.where((b) {
+      if (b.contentWarnings.any(store.excludedWarnings.contains)) return false;
+      if (_sourceFilter != 'All') {
+        final src = b.sourceProvider ?? '';
+        if (!src.contains(_sourceFilter)) return false;
+      }
+      return true;
+    }).toList();
 
     return Scaffold(
       body: SafeArea(
@@ -390,16 +392,36 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
               )
             else ...[
-              if (_statusMessage != null)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                    child: Text(
-                      _statusMessage!,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_statusMessage != null)
+                        Text(
+                          _statusMessage!,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      if (_mode == SearchMode.books) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 7,
+                          children: ['All', 'Open Library', 'Google Books']
+                              .map((src) {
+                            return ChoiceChip(
+                              label: Text(src),
+                              selected: _sourceFilter == src,
+                              onSelected: (_) =>
+                                  setState(() => _sourceFilter = src),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
+              ),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 sliver: SliverList.separated(
