@@ -9,7 +9,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>Folio</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Folio uses the camera to scan book ISBN barcodes and add them to your library.</string>
+	<string>Folio uses the camera to scan book ISBN barcodes and snap book covers.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Folio uses your photo library so you can set custom book cover images.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

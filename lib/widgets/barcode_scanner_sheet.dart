@@ -7,6 +7,7 @@ import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
 import 'book_options_sheet.dart';
+import 'cover_picker_field.dart';
 
 Future<void> showAddBookOrScanSheet(
   BuildContext context, {
@@ -407,14 +408,42 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             hintText: '9780316556347',
           ),
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _coverUrlController,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'Custom cover image URL (optional)',
-            hintText: 'https://...',
+        const SizedBox(height: 12),
+        CoverPickerField(
+          previewBook: Book(
+            id: '_preview',
+            title: _titleController.text.trim().isEmpty
+                ? 'New Book'
+                : _titleController.text.trim(),
+            author: _authorController.text.trim().isEmpty
+                ? 'Author'
+                : _authorController.text.trim(),
+            isbn: _isbnController.text.trim(),
+            format: _format,
+            shelf: _shelf,
+            totalUnits: int.tryParse(_unitsController.text.trim()) ?? 300,
+            currentUnit: 0,
+            genres: const [],
+            moods: const [],
+            tropes: const [],
+            contentWarnings: const [],
+            pace: ReadingPace.medium,
+            publicationYear: DateTime.now().year,
+            synopsis: '',
+            coverPrimaryHex: 0xFF2B5243,
+            coverAccentHex: 0xFFE5C896,
+            coverMotif: CoverMotif.arch,
+            coverUrl: _coverUrlController.text.trim().isEmpty
+                ? null
+                : _coverUrlController.text.trim(),
           ),
+          coverValue: _coverUrlController.text.trim().isEmpty
+              ? null
+              : _coverUrlController.text.trim(),
+          isbnProvider: () => _isbnController.text,
+          onChanged: (next) => setState(() {
+            _coverUrlController.text = next ?? '';
+          }),
         ),
         const SizedBox(height: 12),
         Text('Format', style: Theme.of(context).textTheme.labelLarge),

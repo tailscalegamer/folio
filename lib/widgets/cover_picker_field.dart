@@ -1,0 +1,158 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/book.dart';
+import '../services/book_api_service.dart';
+import '../services/cover_image_service.dart';
+import '../theme/folio_theme.dart';
+import 'book_cover.dart';
+
+/// Reusable cover editor with live preview, Gallery/Camera photo pickers,
+/// Open Library ISBN auto-cover lookup, URL input, and fallback reset.
+class CoverPickerField extends StatelessWidget {
+  const CoverPickerField({
+    super.key,
+    required this.previewBook,
+    required this.coverValue,
+    required this.isbnProvider,
+    required this.onChanged,
+  });
+
+  final Book previewBook;
+  final String? coverValue;
+  final String Function() isbnProvider;
+  final ValueChanged<String?> onChanged;
+
+  bool get _isLocalDataUri =>
+      coverValue != null && coverValue!.startsWith('data:image/');
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.folio;
+
+    return Card(
+      color: c.surfaceMuted,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            BookCover(
+              book: previewBook.copyWith(
+                coverUrl: coverValue,
+                clearCoverUrl: coverValue == null || coverValue!.trim().isEmpty,
+              ),
+              width: 68,
+              height: 102,
+              showFormatBadge: false,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Book Cover', style: Theme.of(context).textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.photo_library_outlined, size: 15),
+                        label: const Text('Gallery'),
+                        onPressed: () async {
+                          final picked = await CoverImageService.pickFromGallery();
+                          if (picked != null) onChanged(picked);
+                        },
+                      ),
+                      if (CoverImageService.supportsCamera)
+                        ActionChip(
+                          avatar: const Icon(Icons.photo_camera_outlined, size: 15),
+                          label: const Text('Camera'),
+                          onPressed: () async {
+                            final picked = await CoverImageService.pickFromCamera();
+                            if (picked != null) onChanged(picked);
+                          },
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.image_search_outlined, size: 15),
+                        label: const Text('ISBN'),
+                        onPressed: () {
+                          final url = OpenLibraryService.coverUrlFromIsbn(
+                            isbnProvider(),
+                          );
+                          if (url != null) {
+                            onChanged(url);
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Enter a valid 10- or 13-digit ISBN first.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      if (coverValue != null && coverValue!.trim().isNotEmpty)
+                        ActionChip(
+                          avatar: const Icon(Icons.hide_image_outlined, size: 15),
+                          label: const Text('Reset'),
+                          onPressed: () => onChanged(null),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_isLocalDataUri)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.forest.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle_outline_rounded, size: 14, color: c.forest),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Custom photo saved offline & in JSON backup',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: c.forest,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    TextFormField(
+                      initialValue: coverValue ?? '',
+                      key: ValueKey('cover_url_${coverValue ?? ''}'),
+                      keyboardType: TextInputType.url,
+                      style: const TextStyle(fontSize: 12.5),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        labelText: 'Or paste image URL',
+                        hintText: 'https://...',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                      ),
+                      onChanged: (v) => onChanged(v.trim().isEmpty ? null : v.trim()),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

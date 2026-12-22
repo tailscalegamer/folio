@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/book.dart';
 import '../theme/folio_theme.dart';
 
-/// Displays the book's real cover thumbnail from [book.coverUrl] when
-/// available, with a smooth loading state and clean typographic fallback for
-/// manual/user-created books or offline mode.
+/// Displays the book's cover from:
+/// - `data:image/...;base64,...` (picked from phone gallery/camera, offline-safe)
+/// - `http(s)://...` (Open Library Covers API or user-entered URL)
+/// - clean typographic fallback when null or unavailable.
 class BookCover extends StatelessWidget {
   const BookCover({
     super.key,
@@ -23,11 +26,24 @@ class BookCover extends StatelessWidget {
   final bool showFormatBadge;
   final double borderRadius;
 
+  static Uint8List? _decodeDataUri(String url) {
+    if (!url.startsWith('data:image/')) return null;
+    final commaIdx = url.indexOf(',');
+    if (commaIdx == -1 || commaIdx + 1 >= url.length) return null;
+    try {
+      return base64Decode(url.substring(commaIdx + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final primary = Color(book.coverPrimaryHex);
     final compact = width < 82;
-    final hasUrl = book.coverUrl != null && book.coverUrl!.trim().isNotEmpty;
+    final rawUrl = book.coverUrl?.trim() ?? '';
+    final memoryBytes = rawUrl.isNotEmpty ? _decodeDataUri(rawUrl) : null;
+    final isNetworkUrl = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
 
     return Container(
       width: width,
@@ -48,9 +64,20 @@ class BookCover extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (hasUrl)
+            if (memoryBytes != null)
+              Image.memory(
+                memoryBytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _FallbackCover(
+                  book: book,
+                  compact: compact,
+                  borderRadius: borderRadius,
+                ),
+              )
+            else if (isNetworkUrl)
               Image.network(
-                book.coverUrl!,
+                rawUrl,
                 fit: BoxFit.cover,
                 frameBuilder: (context, child, frame, wasSync) {
                   if (wasSync) return child;
@@ -66,7 +93,11 @@ class BookCover extends StatelessWidget {
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      _FallbackCover(book: book, compact: compact, borderRadius: borderRadius),
+                      _FallbackCover(
+                        book: book,
+                        compact: compact,
+                        borderRadius: borderRadius,
+                      ),
                       Container(color: Colors.black.withValues(alpha: 0.1)),
                     ],
                   );
@@ -84,7 +115,7 @@ class BookCover extends StatelessWidget {
                 borderRadius: borderRadius,
               ),
 
-            // Subtle spine sheen over both network & fallback covers
+            // Subtle spine sheen over both image & fallback covers
             Positioned(
               left: 0,
               top: 0,

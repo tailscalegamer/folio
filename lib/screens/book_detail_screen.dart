@@ -78,7 +78,32 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              BookCover(book: book, width: 122, height: 182),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: inLibrary ? () => showEditBookSheet(context, book) : null,
+                child: Stack(
+                  children: [
+                    BookCover(book: book, width: 122, height: 182),
+                    if (inLibrary)
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: const Icon(
+                            Icons.photo_camera_outlined,
+                            size: 13,
+                            color: Color(0xFFFFF8EC),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(width: 18),
               Expanded(
                 child: Column(

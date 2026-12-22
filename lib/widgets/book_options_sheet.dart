@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/seed_data.dart';
 import '../models/book.dart';
-import '../services/book_api_service.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
+import 'cover_picker_field.dart';
 
 /// Prompts the user to pick Format, Length, Shelf (and Audio Speed if needed)
 /// before adding a Discover or ISBN-scanned book to their library.
@@ -356,41 +356,27 @@ class _EditBookSheetState extends State<_EditBookSheet> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _coverCtrl,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Cover image URL (leave blank for fallback)',
-                  hintText: 'https://covers.openlibrary.org/...',
+              const SizedBox(height: 12),
+              CoverPickerField(
+                previewBook: widget.book.copyWith(
+                  title: _titleCtrl.text.trim().isEmpty
+                      ? widget.book.title
+                      : _titleCtrl.text.trim(),
+                  author: _authorCtrl.text.trim().isEmpty
+                      ? widget.book.author
+                      : _authorCtrl.text.trim(),
+                  coverUrl: _coverCtrl.text.trim().isEmpty
+                      ? null
+                      : _coverCtrl.text.trim(),
+                  clearCoverUrl: _coverCtrl.text.trim().isEmpty,
                 ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.image_search_outlined, size: 15),
-                    label: const Text('Use ISBN Cover'),
-                    onPressed: () {
-                      final url = OpenLibraryService.coverUrlFromIsbn(_isbnCtrl.text);
-                      if (url != null) {
-                        setState(() => _coverCtrl.text = url);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Enter a valid 10- or 13-digit ISBN first.'),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.hide_image_outlined, size: 15),
-                    label: const Text('Use Fallback Cover'),
-                    onPressed: () => setState(() => _coverCtrl.clear()),
-                  ),
-                ],
+                coverValue: _coverCtrl.text.trim().isEmpty
+                    ? null
+                    : _coverCtrl.text.trim(),
+                isbnProvider: () => _isbnCtrl.text,
+                onChanged: (next) => setState(() {
+                  _coverCtrl.text = next ?? '';
+                }),
               ),
               const SizedBox(height: 14),
               Text('Format', style: Theme.of(ctx).textTheme.labelLarge),
