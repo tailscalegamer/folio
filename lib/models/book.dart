@@ -146,9 +146,10 @@ class Book {
     required this.coverPrimaryHex,
     required this.coverAccentHex,
     required this.coverMotif,
+    this.coverUrl,
     this.userRating,
-    this.communityRating = 4.2,
-    this.ratingsCount = 1240,
+    this.communityRating = 0.0,
+    this.ratingsCount = 0,
     this.audioSpeed = 1.0,
     this.customLists = const [],
     this.finishedDate,
@@ -175,6 +176,9 @@ class Book {
   final int coverPrimaryHex;
   final int coverAccentHex;
   final CoverMotif coverMotif;
+  /// Real network cover image URL (e.g., from Open Library Covers API).
+  /// Falls back cleanly to a typographic cover when null or unavailable.
+  final String? coverUrl;
   final double? userRating; // Half-star increments: 0.5 .. 5.0
   final double communityRating;
   final int ratingsCount;
@@ -224,11 +228,14 @@ class Book {
     BookFormat? format,
     ShelfStatus? shelf,
     int? currentUnit,
+    String? coverUrl,
+    bool clearCoverUrl = false,
     double? userRating,
     bool clearRating = false,
     double? audioSpeed,
     List<String>? customLists,
     DateTime? finishedDate,
+    bool clearFinishedDate = false,
     bool? inLibrary,
   }) {
     return Book(
@@ -250,16 +257,207 @@ class Book {
       coverPrimaryHex: coverPrimaryHex,
       coverAccentHex: coverAccentHex,
       coverMotif: coverMotif,
+      coverUrl: clearCoverUrl ? null : (coverUrl ?? this.coverUrl),
       userRating: clearRating ? null : (userRating ?? this.userRating),
       communityRating: communityRating,
       ratingsCount: ratingsCount,
       audioSpeed: audioSpeed ?? this.audioSpeed,
       customLists: customLists ?? this.customLists,
-      finishedDate: finishedDate ?? this.finishedDate,
+      finishedDate: clearFinishedDate ? null : (finishedDate ?? this.finishedDate),
       recommendedBecause: recommendedBecause,
       inLibrary: inLibrary ?? this.inLibrary,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'author': author,
+        'isbn': isbn,
+        'format': format.index,
+        'shelf': shelf.index,
+        'totalUnits': totalUnits,
+        'currentUnit': currentUnit,
+        'genres': genres,
+        'moods': moods,
+        'tropes': tropes,
+        'contentWarnings': contentWarnings,
+        'pace': pace.index,
+        'publicationYear': publicationYear,
+        'synopsis': synopsis,
+        'coverPrimaryHex': coverPrimaryHex,
+        'coverAccentHex': coverAccentHex,
+        'coverMotif': coverMotif.index,
+        'coverUrl': coverUrl,
+        'userRating': userRating,
+        'communityRating': communityRating,
+        'ratingsCount': ratingsCount,
+        'audioSpeed': audioSpeed,
+        'customLists': customLists,
+        'finishedDate': finishedDate?.toIso8601String(),
+        'recommendedBecause': recommendedBecause,
+        'inLibrary': inLibrary,
+      };
+
+  factory Book.fromJson(Map<String, dynamic> json) => Book(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        author: json['author'] as String,
+        isbn: (json['isbn'] as String?) ?? '',
+        format: BookFormat.values[
+            ((json['format'] as int?) ?? 0).clamp(0, BookFormat.values.length - 1)],
+        shelf: ShelfStatus.values[
+            ((json['shelf'] as int?) ?? 1).clamp(0, ShelfStatus.values.length - 1)],
+        totalUnits: (json['totalUnits'] as int?) ?? 1,
+        currentUnit: (json['currentUnit'] as int?) ?? 0,
+        genres: List<String>.from(json['genres'] as List? ?? const []),
+        moods: List<String>.from(json['moods'] as List? ?? const []),
+        tropes: List<String>.from(json['tropes'] as List? ?? const []),
+        contentWarnings:
+            List<String>.from(json['contentWarnings'] as List? ?? const []),
+        pace: ReadingPace.values[
+            ((json['pace'] as int?) ?? 1).clamp(0, ReadingPace.values.length - 1)],
+        publicationYear: (json['publicationYear'] as int?) ?? 2020,
+        synopsis: (json['synopsis'] as String?) ?? '',
+        coverPrimaryHex: (json['coverPrimaryHex'] as int?) ?? 0xFF2B5243,
+        coverAccentHex: (json['coverAccentHex'] as int?) ?? 0xFFE5C896,
+        coverMotif: CoverMotif.values[
+            ((json['coverMotif'] as int?) ?? 0).clamp(0, CoverMotif.values.length - 1)],
+        coverUrl: json['coverUrl'] as String?,
+        userRating: (json['userRating'] as num?)?.toDouble(),
+        communityRating: (json['communityRating'] as num?)?.toDouble() ?? 0.0,
+        ratingsCount: (json['ratingsCount'] as int?) ?? 0,
+        audioSpeed: (json['audioSpeed'] as num?)?.toDouble() ?? 1.0,
+        customLists: List<String>.from(json['customLists'] as List? ?? const []),
+        finishedDate: json['finishedDate'] != null
+            ? DateTime.tryParse(json['finishedDate'] as String)
+            : null,
+        recommendedBecause: json['recommendedBecause'] as String?,
+        inLibrary: (json['inLibrary'] as bool?) ?? true,
+      );
+}
+
+class ReadingSession {
+  const ReadingSession({
+    required this.id,
+    required this.bookId,
+    required this.date,
+    required this.unitsDelta,
+    required this.pagesEquivalent,
+    required this.minutesSpent,
+    required this.format,
+  });
+
+  final String id;
+  final String bookId;
+  final DateTime date;
+  final int unitsDelta;
+  final int pagesEquivalent;
+  final int minutesSpent;
+  final BookFormat format;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'bookId': bookId,
+        'date': date.toIso8601String(),
+        'unitsDelta': unitsDelta,
+        'pagesEquivalent': pagesEquivalent,
+        'minutesSpent': minutesSpent,
+        'format': format.index,
+      };
+
+  factory ReadingSession.fromJson(Map<String, dynamic> json) => ReadingSession(
+        id: json['id'] as String,
+        bookId: json['bookId'] as String,
+        date: DateTime.parse(json['date'] as String),
+        unitsDelta: (json['unitsDelta'] as int?) ?? 0,
+        pagesEquivalent: (json['pagesEquivalent'] as int?) ?? 0,
+        minutesSpent: (json['minutesSpent'] as int?) ?? 0,
+        format: BookFormat.values[
+            ((json['format'] as int?) ?? 0).clamp(0, BookFormat.values.length - 1)],
+      );
+}
+
+class UserProfile {
+  const UserProfile({
+    this.displayName = 'Reader',
+    this.handle = '@reader',
+    this.bio = '',
+    this.avatarHex = 0xFF2B5243,
+    this.preferredFormats = const [BookFormat.physical, BookFormat.ebook],
+    this.favoriteGenres = const [],
+    this.favoriteMoods = const [],
+    this.onboardingCompleted = false,
+  });
+
+  final String displayName;
+  final String handle;
+  final String bio;
+  final int avatarHex;
+  final List<BookFormat> preferredFormats;
+  final List<String> favoriteGenres;
+  final List<String> favoriteMoods;
+  final bool onboardingCompleted;
+
+  String get initials {
+    final parts = displayName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'R';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+
+  UserProfile copyWith({
+    String? displayName,
+    String? handle,
+    String? bio,
+    int? avatarHex,
+    List<BookFormat>? preferredFormats,
+    List<String>? favoriteGenres,
+    List<String>? favoriteMoods,
+    bool? onboardingCompleted,
+  }) {
+    return UserProfile(
+      displayName: displayName ?? this.displayName,
+      handle: handle ?? this.handle,
+      bio: bio ?? this.bio,
+      avatarHex: avatarHex ?? this.avatarHex,
+      preferredFormats: preferredFormats ?? this.preferredFormats,
+      favoriteGenres: favoriteGenres ?? this.favoriteGenres,
+      favoriteMoods: favoriteMoods ?? this.favoriteMoods,
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'displayName': displayName,
+        'handle': handle,
+        'bio': bio,
+        'avatarHex': avatarHex,
+        'preferredFormats': preferredFormats.map((f) => f.index).toList(),
+        'favoriteGenres': favoriteGenres,
+        'favoriteMoods': favoriteMoods,
+        'onboardingCompleted': onboardingCompleted,
+      };
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
+        displayName: (json['displayName'] as String?) ?? 'Reader',
+        handle: (json['handle'] as String?) ?? '@reader',
+        bio: (json['bio'] as String?) ?? '',
+        avatarHex: (json['avatarHex'] as int?) ?? 0xFF2B5243,
+        preferredFormats: (json['preferredFormats'] as List? ?? const [])
+            .map((i) => BookFormat.values[
+                (i as int).clamp(0, BookFormat.values.length - 1)])
+            .toList(),
+        favoriteGenres:
+            List<String>.from(json['favoriteGenres'] as List? ?? const []),
+        favoriteMoods:
+            List<String>.from(json['favoriteMoods'] as List? ?? const []),
+        onboardingCompleted: (json['onboardingCompleted'] as bool?) ?? false,
+      );
 }
 
 class QuoteNote {
@@ -318,6 +516,7 @@ class BookReview {
     required this.createdAt,
     this.containsSpoilers = false,
     this.likes = 0,
+    this.isLocalMine = false,
   });
 
   final String id;
@@ -330,6 +529,35 @@ class BookReview {
   final DateTime createdAt;
   final bool containsSpoilers;
   final int likes;
+  final bool isLocalMine;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'bookId': bookId,
+        'reviewerName': reviewerName,
+        'reviewerHandle': reviewerHandle,
+        'rating': rating,
+        'body': body,
+        'moodTags': moodTags,
+        'createdAt': createdAt.toIso8601String(),
+        'containsSpoilers': containsSpoilers,
+        'likes': likes,
+        'isLocalMine': isLocalMine,
+      };
+
+  factory BookReview.fromJson(Map<String, dynamic> json) => BookReview(
+        id: json['id'] as String,
+        bookId: json['bookId'] as String,
+        reviewerName: (json['reviewerName'] as String?) ?? 'You',
+        reviewerHandle: (json['reviewerHandle'] as String?) ?? '@you',
+        rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
+        body: (json['body'] as String?) ?? '',
+        moodTags: List<String>.from(json['moodTags'] as List? ?? const []),
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        containsSpoilers: (json['containsSpoilers'] as bool?) ?? false,
+        likes: (json['likes'] as int?) ?? 0,
+        isLocalMine: (json['isLocalMine'] as bool?) ?? false,
+      );
 }
 
 class FriendActivity {

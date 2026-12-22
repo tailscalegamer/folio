@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
+import '../widgets/profile_avatar_button.dart';
 import '../widgets/quote_card_sheet.dart';
 import 'book_detail_screen.dart';
 
@@ -26,6 +27,7 @@ class _JournalScreenState extends State<JournalScreen> {
   @override
   Widget build(BuildContext context) {
     final store = FolioScope.of(context);
+    final c = context.folio;
     final query = _searchCtrl.text.trim().toLowerCase();
 
     final items = store.quotes.where((q) {
@@ -46,46 +48,97 @@ class _JournalScreenState extends State<JournalScreen> {
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Journal', style: Theme.of(context).textTheme.displaySmall),
-                    Text(
-                      '${store.quotes.length} saved quotes, highlights & private notes',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _searchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        hintText: 'Search passages, notes, tags, or books...',
-                        prefixIcon: Icon(Icons.search_rounded),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
                     Row(
                       children: [
-                        ChoiceChip(
-                          label: const Text('All Entries'),
-                          selected: !_privateOnly,
-                          onSelected: (_) => setState(() => _privateOnly = false),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Journal', style: Theme.of(context).textTheme.displaySmall),
+                              Text(
+                                store.quotes.isEmpty
+                                    ? 'Your quotes, highlights & private notes'
+                                    : '${store.quotes.length} saved entries',
+                                style: Theme.of(context).textTheme.bodyMedium,
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.lock_outline_rounded, size: 15),
-                          label: const Text('Private Notes'),
-                          selected: _privateOnly,
-                          onSelected: (_) => setState(() => _privateOnly = true),
-                        ),
+                        const ProfileAvatarButton(),
                       ],
                     ),
+                    if (store.quotes.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            hintText: 'Search passages, notes, tags, or books...',
+                            prefixIcon: Icon(Icons.search_rounded),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All Entries'),
+                            selected: !_privateOnly,
+                            onSelected: (_) => setState(() => _privateOnly = false),
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.lock_outline_rounded, size: 15),
+                            label: const Text('Private Notes'),
+                            selected: _privateOnly,
+                            onSelected: (_) => setState(() => _privateOnly = true),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-            if (items.isEmpty)
+            if (store.quotes.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 96),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 70,
+                        height: 70,
+                        decoration: BoxDecoration(
+                          color: c.surfaceMuted,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.format_quote_rounded, size: 32, color: c.forest),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No highlights yet',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Save favorite quotes, chapter reflections, or private reading notes from any book in your library.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (items.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
@@ -122,7 +175,14 @@ class _JournalScreenState extends State<JournalScreen> {
 
   Future<void> _showNewQuoteSheet(BuildContext context) async {
     final store = FolioScope.of(context);
-    if (store.libraryBooks.isEmpty) return;
+    if (store.libraryBooks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add a book to your library first to attach quotes.'),
+        ),
+      );
+      return;
+    }
     String selectedBookId = store.libraryBooks.first.id;
     final textCtrl = TextEditingController();
     final locCtrl = TextEditingController();

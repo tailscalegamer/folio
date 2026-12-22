@@ -10,10 +10,13 @@ class _FakeMetadataService implements BookMetadataService {
   String get providerName => 'Mock Open Library';
 
   @override
+  String get coversProviderName => 'Mock Covers API';
+
+  @override
   Future<Book?> fetchByIsbn(String isbn) async {
     if (isbn.contains('1234567890')) {
       return const Book(
-        id: 'fake_isbn_book',
+        id: 'ol_isbn_9781234567890',
         title: 'The Shadow of the Wind',
         author: 'Carlos Ruiz Zafón',
         isbn: '9781234567890',
@@ -31,6 +34,7 @@ class _FakeMetadataService implements BookMetadataService {
         coverPrimaryHex: 0xFF2B5243,
         coverAccentHex: 0xFFE5B55C,
         coverMotif: CoverMotif.arch,
+        coverUrl: 'https://covers.openlibrary.org/b/isbn/9781234567890-M.jpg',
         inLibrary: false,
       );
     }
@@ -38,95 +42,99 @@ class _FakeMetadataService implements BookMetadataService {
   }
 
   @override
-  Future<List<Book>> searchBooks(String query, {int limit = 12}) async =>
+  Future<List<Book>> searchBooks(String query, {int limit = 16}) async =>
       const [];
 }
 
 void main() {
-  test('FolioStore tracks format-aware progress, goals, quotes, and ISBN lookup',
+  test('Folio starts completely empty and computes real stats from sessions',
       () async {
     final store = FolioStore(metadataService: _FakeMetadataService());
 
-    // Audiobook speed-adjusted remaining time
-    final audio = store.bookById('b2')!;
-    expect(audio.format, BookFormat.audiobook);
-    expect(audio.progressSummary, contains('1.25x'));
+    // Zero prefilled personal data
+    expect(store.profile.onboardingCompleted, isFalse);
+    expect(store.libraryBooks, isEmpty);
+    expect(store.quotes, isEmpty);
+    expect(store.reviews, isEmpty);
+    expect(store.sessions, isEmpty);
+    expect(store.finishedCountThisYear, 0);
+    expect(store.streakDays, 0);
+    expect(store.totalPagesEquivalent, 0);
+    expect(store.totalAudioHours, 0);
 
-    // Update progress marks buddy read progress in sync
-    store.updateProgress('b1', currentUnit: 200);
-    expect(store.bookById('b1')!.currentUnit, 200);
-    expect(store.buddyReads.first.myProgressPercent, store.bookById('b1')!.progressPercent);
+    // Fetch via swappable API and add to library
+    final fetched = await store.lookupByIsbnOnline('9781234567890');
+    expect(fetched, isNotNull);
+    expect(fetched!.coverUrl, isNotNull);
+    store.addToLibrary(fetched.id, shelf: ShelfStatus.reading);
+    expect(store.libraryBooks.length, 1);
 
-    // Add quote
-    final beforeQuotes = store.quotes.length;
-    store.addQuote(
-      bookId: 'b1',
-      text: 'A test quote from the House.',
-      locationLabel: 'p. 200',
+    // Logging real progress drives streak + pages + monthly stats
+    store.updateProgress(fetched.id, currentUnit: 50);
+    expect(store.streakDays, 1);
+    expect(store.totalPagesEquivalent, 50);
+    expect(store.sessions.length, 1);
+
+    // Manual fallback book works without any API
+    store.addCustomBook(
+      title: 'Local Zine',
+      author: 'Indie Author',
+      isbn: '',
+      format: BookFormat.comic,
+      totalUnits: 10,
+      shelf: ShelfStatus.finished,
     );
-    expect(store.quotes.length, beforeQuotes + 1);
-
-    // Swappable API lookup
-    final remote = await store.lookupByIsbnOnline('9781234567890');
-    expect(remote, isNotNull);
-    expect(remote!.title, 'The Shadow of the Wind');
-    expect(store.bookById('fake_isbn_book'), isNotNull);
-
-    // Goal update
-    store.setAnnualGoal(50);
-    expect(store.annualGoal, 50);
+    expect(store.libraryBooks.length, 2);
+    expect(store.finishedCountThisYear, 1);
   });
 
-  testWidgets('Folio renders all 5 tabs and navigates to Book Detail',
+  testWidgets('Onboarding, empty states, Profile, and honest Social screen render',
       (WidgetTester tester) async {
     final store = FolioStore(metadataService: _FakeMetadataService());
     await tester.pumpWidget(FolioApp(store: store));
     await tester.pumpAndSettle();
 
-    // Library tab renders
-    expect(find.text('Folio'), findsOneWidget);
-    expect(find.text('Currently Reading'), findsOneWidget);
-    expect(find.text('Piranesi'), findsWidgets);
+    // First launch shows Landing/Onboarding page
+    expect(find.text('FOLIO'), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
 
-    // Navigate to Discover
-    await tester.tap(find.text('Discover'));
+    // Skip onboarding to enter fresh empty app
+    await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    expect(find.text('Recommended For You'), findsOneWidget);
 
-    // Navigate to Journal
-    await tester.tap(find.text('Journal'));
-    await tester.pumpAndSettle();
-    expect(find.text('New Quote'), findsOneWidget);
+    // Library starts empty
+    expect(find.text('Your bookshelf is empty'), findsOneWidget);
 
-    // Navigate to Stats
-    await tester.tap(find.text('Stats'));
+    // Open Profile from avatar button
+    await tester.tap(find.byTooltip('Profile & Settings').first);
     await tester.pumpAndSettle();
-    expect(find.text('Reading Stats'), findsOneWidget);
-    expect(find.text('Your 2026 Folio Wrapped'), findsOneWidget);
-
-    // Navigate to Social & verify spoiler protection
-    await tester.tap(find.text('Social'));
-    await tester.pumpAndSettle();
-    expect(find.text('Friends & Clubs'), findsOneWidget);
-    final spoilerFinder = find.text('Spoiler hidden — tap to reveal');
+    expect(find.text('Profile'), findsOneWidget);
+    final apisFinder = find.text('APIs & Data');
     await tester.scrollUntilVisible(
-      spoilerFinder,
+      apisFinder,
       200,
       scrollable: find.byType(Scrollable).last,
     );
+    expect(apisFinder, findsOneWidget);
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(spoilerFinder, findsOneWidget);
-    await tester.tap(spoilerFinder);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Sixteenth Person'), findsOneWidget);
 
-    // Back to Library and open Book Detail
-    await tester.tap(find.text('Library'));
+    // Journal empty state
+    await tester.tap(find.text('Journal'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Piranesi').first);
+    expect(find.text('No highlights yet'), findsOneWidget);
+
+    // Stats starts at real zeros
+    await tester.tap(find.text('Stats'));
     await tester.pumpAndSettle();
-    expect(find.text('Synopsis'), findsOneWidget);
-    expect(find.text('Update Progress'), findsOneWidget);
-    expect(find.byIcon(Icons.trending_up_rounded), findsOneWidget);
+    expect(find.text('0-Day Reading Streak'), findsOneWidget);
+
+    // Social honestly shows no server connected yet, with opt-in preview switch
+    await tester.tap(find.text('Social'));
+    await tester.pumpAndSettle();
+    expect(find.text('No server connected yet'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample Feed Preview'), findsOneWidget);
   });
 }

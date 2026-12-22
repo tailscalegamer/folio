@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_shell.dart';
+import 'screens/onboarding_screen.dart';
 import 'state/folio_store.dart';
 import 'theme/folio_theme.dart';
 
@@ -29,7 +30,9 @@ class FolioApp extends StatelessWidget {
             theme: FolioTheme.light(),
             darkTheme: FolioTheme.dark(),
             themeMode: store.darkMode ? ThemeMode.dark : ThemeMode.light,
-            home: const HomeShell(),
+            home: store.profile.onboardingCompleted
+                ? const HomeShell()
+                : const OnboardingScreen(),
           );
         },
       ),

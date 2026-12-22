@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/seed_data.dart';
 import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import '../widgets/folio_charts.dart';
+import '../widgets/profile_avatar_button.dart';
 import '../widgets/progress_ring.dart';
 import 'wrapped_screen.dart';
 
@@ -19,6 +19,8 @@ class StatsScreen extends StatelessWidget {
     final formats = store.formatBreakdown;
     final moods = store.moodBreakdown;
     final genres = store.genreBreakdown;
+    final monthly = store.monthlyPages;
+    final hasAnySessions = store.sessions.isNotEmpty;
 
     final donutSegments = [
       DonutSegment(
@@ -43,19 +45,39 @@ class StatsScreen extends StatelessWidget {
       ),
     ];
 
+    final pagesText = store.totalPagesEquivalent >= 1000
+        ? '${(store.totalPagesEquivalent / 1000).toStringAsFixed(1)}k'
+        : '${store.totalPagesEquivalent}';
+
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
           children: [
-            Text('Reading Stats', style: Theme.of(context).textTheme.displaySmall),
-            Text(
-              '2026 insights across print, e-books, audio & manga',
-              style: Theme.of(context).textTheme.bodyMedium,
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Reading Stats', style: Theme.of(context).textTheme.displaySmall),
+                      Text(
+                        hasAnySessions
+                            ? 'Live insights from your ${DateTime.now().year} reading logs'
+                            : 'Updates automatically as you log reading sessions',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+                const ProfileAvatarButton(),
+              ],
             ),
             const SizedBox(height: 16),
 
-            // Year-in-Review ("Wrapped") Hero Banner
+            // Year-in-Review ("Wrapped") card
             InkWell(
               borderRadius: BorderRadius.circular(22),
               onTap: () => Navigator.of(context).push(
@@ -88,7 +110,7 @@ class StatsScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Your 2026 Folio Wrapped',
+                            'Your ${DateTime.now().year} Folio Wrapped',
                             style: FolioTheme.editorialSerif.copyWith(
                               color: const Color(0xFFFFF8EC),
                               fontSize: 21,
@@ -97,7 +119,9 @@ class StatsScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Tap to flip through your top moods, longest book & reader persona.',
+                            store.finishedCountThisYear == 0 && !hasAnySessions
+                                ? 'Add books and log progress to generate your story deck.'
+                                : 'Tap to flip through your real reading highlights.',
                             style: TextStyle(
                               color: const Color(0xFFFFF8EC).withValues(alpha: 0.78),
                               fontSize: 12.5,
@@ -126,7 +150,7 @@ class StatsScreen extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // KPI grid
+            // Real KPI tiles
             Row(
               children: [
                 Expanded(
@@ -141,7 +165,7 @@ class StatsScreen extends StatelessWidget {
                 Expanded(
                   child: _KpiTile(
                     label: 'Pages Eq.',
-                    value: '${(store.totalPagesEquivalent / 1000).toStringAsFixed(1)}k',
+                    value: pagesText,
                     icon: Icons.layers_rounded,
                     color: c.terracotta,
                   ),
@@ -158,9 +182,9 @@ class StatsScreen extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
-            // Reading Streak & Heatmap
+            // Real Streak Heatmap
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -169,7 +193,11 @@ class StatsScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.local_fire_department_rounded, color: c.terracotta, size: 20),
+                        Icon(
+                          Icons.local_fire_department_rounded,
+                          color: store.streakDays > 0 ? c.terracotta : c.inkMuted,
+                          size: 20,
+                        ),
                         const SizedBox(width: 6),
                         Text(
                           '${store.streakDays}-Day Reading Streak',
@@ -179,7 +207,9 @@ class StatsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Last 10 weeks of daily reading activity',
+                      hasAnySessions
+                          ? 'Last 10 weeks of logged reading sessions'
+                          : 'Log progress on any book to light up today’s square.',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 14),
@@ -191,7 +221,7 @@ class StatsScreen extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // Monthly Pages Chart
+            // Real Monthly Pages Chart
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -201,11 +231,13 @@ class StatsScreen extends StatelessWidget {
                     Text('Pages Read by Month', style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 4),
                     Text(
-                      'Includes audio & chapter page-equivalents',
+                      hasAnySessions
+                          ? 'Calculated from your logged ${DateTime.now().year} reading sessions'
+                          : 'No sessions logged yet this year.',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 14),
-                    const MonthlyBarChart(values: SeedData.monthlyPages),
+                    MonthlyBarChart(values: monthly),
                   ],
                 ),
               ),
@@ -225,33 +257,37 @@ class StatsScreen extends StatelessWidget {
                     DonutBreakdownChart(
                       segments: donutSegments,
                       centerTitle: '${store.libraryBooks.length}',
-                      centerSubtitle: 'books',
+                      centerSubtitle: store.libraryBooks.length == 1 ? 'book' : 'books',
                     ),
                   ],
                 ),
               ),
             ),
 
-            const SizedBox(height: 16),
-
-            // Mood & Genre distributions
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Top Moods', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 10),
-                    _HorizontalBars(data: moods, color: c.forest),
-                    const SizedBox(height: 18),
-                    Text('Top Genres', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 10),
-                    _HorizontalBars(data: genres, color: c.terracotta),
-                  ],
+            if (moods.isNotEmpty || genres.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (moods.isNotEmpty) ...[
+                        Text('Top Moods', style: Theme.of(context).textTheme.titleLarge),
+                        const SizedBox(height: 10),
+                        _HorizontalBars(data: moods, color: c.forest),
+                        if (genres.isNotEmpty) const SizedBox(height: 18),
+                      ],
+                      if (genres.isNotEmpty) ...[
+                        Text('Top Genres', style: Theme.of(context).textTheme.titleLarge),
+                        const SizedBox(height: 10),
+                        _HorizontalBars(data: genres, color: c.terracotta),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
 
             const SizedBox(height: 20),
 
@@ -334,7 +370,7 @@ class StatsScreen extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Adjust 2026 Goal', style: Theme.of(ctx).textTheme.headlineSmall),
+                Text('Adjust Annual Goal', style: Theme.of(ctx).textTheme.headlineSmall),
                 const SizedBox(height: 12),
                 Center(
                   child: Text(
@@ -347,10 +383,10 @@ class StatsScreen extends StatelessWidget {
                   ),
                 ),
                 Slider(
-                  value: target.clamp(5, 120),
-                  min: 5,
-                  max: 120,
-                  divisions: 115,
+                  value: target.clamp(1, 150),
+                  min: 1,
+                  max: 150,
+                  divisions: 149,
                   activeColor: c.forest,
                   onChanged: (v) => setModal(() => target = v),
                 ),

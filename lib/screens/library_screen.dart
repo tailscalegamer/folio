@@ -5,6 +5,7 @@ import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import '../widgets/barcode_scanner_sheet.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/profile_avatar_button.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/star_rating.dart';
 import '../widgets/update_progress_sheet.dart';
@@ -44,22 +45,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            // Editorial header
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
                 child: Row(
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Text('Folio', style: Theme.of(context).textTheme.displaySmall),
                           Text(
-                            'Folio',
-                            style: Theme.of(context).textTheme.displaySmall,
-                          ),
-                          Text(
-                            '${store.libraryBooks.length} books across 4 formats',
+                            store.libraryBooks.isEmpty
+                                ? 'Your personal library'
+                                : '${store.libraryBooks.length} ${store.libraryBooks.length == 1 ? 'book' : 'books'} saved locally',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium,
@@ -67,56 +66,48 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ],
                       ),
                     ),
-                    // Streak pill
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.terracotta.withValues(alpha: 0.13),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.local_fire_department_rounded,
-                            size: 16,
-                            color: c.terracotta,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${store.streakDays}d',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12.5,
+                    if (store.streakDays > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        margin: const EdgeInsets.only(right: 4),
+                        decoration: BoxDecoration(
+                          color: c.terracotta.withValues(alpha: 0.13),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.local_fire_department_rounded,
+                              size: 15,
                               color: c.terracotta,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 3),
+                            Text(
+                              '${store.streakDays}d',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: c.terracotta,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
                     IconButton(
                       tooltip: 'Scan ISBN',
                       icon: const Icon(Icons.qr_code_scanner_rounded),
                       onPressed: () => showAddBookOrScanSheet(context, initialTab: 0),
                     ),
-                    IconButton(
-                      tooltip: store.darkMode ? 'Paper theme' : 'Midnight theme',
-                      icon: Icon(
-                        store.darkMode
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                      ),
-                      onPressed: store.toggleDarkMode,
-                    ),
+                    const ProfileAvatarButton(),
                   ],
                 ),
               ),
             ),
 
-            // Annual Reading Goal mini-banner
+            // Annual Reading Goal card
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
@@ -128,12 +119,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ProgressRing(
                           progress: goalProgress,
                           color: c.forest,
-                          size: 62,
+                          size: 58,
                           strokeWidth: 7,
                           child: Text(
                             '${(goalProgress * 100).round()}%',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w800,
                               color: c.ink,
                             ),
@@ -145,25 +136,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '2026 Reading Goal',
+                                '${DateTime.now().year} Reading Goal',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                '${store.finishedCountThisYear} of ${store.annualGoal} books finished · ahead of pace',
+                                store.finishedCountThisYear == 0
+                                    ? '0 of ${store.annualGoal} books finished — add your first!'
+                                    : '${store.finishedCountThisYear} of ${store.annualGoal} books finished',
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
                             ],
                           ),
-                        ),
-                        FilledButton.tonal(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: c.surfaceMuted,
-                            foregroundColor: c.ink,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          onPressed: () => showAddBookOrScanSheet(context, initialTab: 1),
-                          child: const Text('+ Add'),
                         ),
                       ],
                     ),
@@ -172,132 +156,187 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ),
 
-            // Currently Reading Carousel
-            if (currentlyReading.isNotEmpty) ...[
-              SliverToBoxAdapter(
+            // Empty Library State
+            if (store.libraryBooks.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 96),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: c.surfaceMuted,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.menu_book_outlined,
+                          size: 32,
+                          color: c.forest,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
                       Text(
-                        'Currently Reading',
+                        'Your bookshelf is empty',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
+                      const SizedBox(height: 8),
                       Text(
-                        '${currentlyReading.length} active',
+                        'Scan a book’s ISBN barcode, search Open Library for real covers and metadata, or add any book manually.',
+                        textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
+                      const SizedBox(height: 20),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: c.forest),
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                            label: const Text('Scan Barcode'),
+                            onPressed: () =>
+                                showAddBookOrScanSheet(context, initialTab: 0),
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.edit_note_rounded, size: 18),
+                            label: const Text('Add Manually'),
+                            onPressed: () =>
+                                showAddBookOrScanSheet(context, initialTab: 1),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else ...[
+              if (currentlyReading.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Currently Reading',
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        Text(
+                          '${currentlyReading.length} active',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 184,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      scrollDirection: Axis.horizontal,
+                      itemCount: currentlyReading.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 14),
+                      itemBuilder: (context, index) =>
+                          _CurrentlyReadingCard(book: currentlyReading[index]),
+                    ),
+                  ),
+                ),
+              ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+                  child: Text(
+                    'Your Shelves',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text('All (${store.libraryBooks.length})'),
+                          selected: _selectedShelf == null,
+                          onSelected: (_) => setState(() => _selectedShelf = null),
+                        ),
+                      ),
+                      ...ShelfStatus.values.map((s) {
+                        final count =
+                            store.libraryBooks.where((b) => b.shelf == s).length;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text('${s.shortLabel} ($count)'),
+                            selected: _selectedShelf == s,
+                            onSelected: (_) => setState(
+                              () => _selectedShelf = _selectedShelf == s ? null : s,
+                            ),
+                          ),
+                        );
+                      }),
                     ],
                   ),
                 ),
               ),
               SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 184,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: currentlyReading.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 14),
-                    itemBuilder: (context, index) {
-                      final book = currentlyReading[index];
-                      return _CurrentlyReadingCard(book: book);
-                    },
-                  ),
-                ),
-              ),
-            ],
-
-            // Shelves & Format Filters
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-                child: Text(
-                  'Your Shelves',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text('All (${store.libraryBooks.length})'),
-                        selected: _selectedShelf == null,
-                        onSelected: (_) => setState(() => _selectedShelf = null),
-                      ),
-                    ),
-                    ...ShelfStatus.values.map((s) {
-                      final count = store.libraryBooks
-                          .where((b) => b.shelf == s)
-                          .length;
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Row(
+                    children: BookFormat.values.map((f) {
+                      final active = _selectedFormat == f;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text('${s.shortLabel} ($count)'),
-                          selected: _selectedShelf == s,
+                        child: FilterChip(
+                          avatar: Icon(
+                            f.icon,
+                            size: 15,
+                            color: active ? c.forest : c.inkMuted,
+                          ),
+                          label: Text(f.shortLabel),
+                          selected: active,
                           onSelected: (_) => setState(
-                            () => _selectedShelf = _selectedShelf == s ? null : s,
+                            () => _selectedFormat = active ? null : f,
                           ),
                         ),
                       );
-                    }),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Row(
-                  children: BookFormat.values.map((f) {
-                    final active = _selectedFormat == f;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        avatar: Icon(f.icon, size: 15, color: active ? c.forest : c.inkMuted),
-                        label: Text(f.shortLabel),
-                        selected: active,
-                        onSelected: (_) => setState(
-                          () => _selectedFormat = active ? null : f,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ),
-
-            // Shelf Book List
-            if (filtered.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      'No books match these filters yet.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+                    }).toList(),
                   ),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
-                sliver: SliverList.separated(
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, i) => _LibraryBookTile(book: filtered[i]),
-                ),
               ),
+              if (filtered.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Center(
+                      child: Text(
+                        'No books on this shelf yet.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                  sliver: SliverList.separated(
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, i) => _LibraryBookTile(book: filtered[i]),
+                  ),
+                ),
+            ],
           ],
         ),
       ),
@@ -523,18 +562,13 @@ class _LibraryBookTile extends StatelessWidget {
                         ],
                       )
                     else
-                      Wrap(
-                        spacing: 6,
-                        children: book.moods.take(2).map((m) {
-                          return Text(
-                            '#$m',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: c.forest,
-                            ),
-                          );
-                        }).toList(),
+                      Text(
+                        book.lengthSummary,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.inkMuted,
+                        ),
                       ),
                   ],
                 ),

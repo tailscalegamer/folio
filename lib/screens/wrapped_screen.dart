@@ -25,72 +25,62 @@ class _WrappedScreenState extends State<WrappedScreen> {
   @override
   Widget build(BuildContext context) {
     final store = FolioScope.of(context);
-    final topMood = store.moodBreakdown.keys.isNotEmpty
-        ? store.moodBreakdown.keys.first
-        : 'Reflective';
+    final year = DateTime.now().year;
+
+    final finished = store.libraryBooks
+        .where((b) => b.shelf == ShelfStatus.finished)
+        .toList();
+    finished.sort((a, b) => b.totalUnits.compareTo(a.totalUnits));
+    final longest = finished.isNotEmpty ? finished.first : null;
     final topGenre = store.genreBreakdown.keys.isNotEmpty
         ? store.genreBreakdown.keys.first
-        : 'Literary';
+        : null;
 
-    final finishedPhysicalOrEbook = store.libraryBooks
-        .where((b) =>
-            b.shelf == ShelfStatus.finished &&
-            (b.format == BookFormat.physical || b.format == BookFormat.ebook))
-        .toList();
-    finishedPhysicalOrEbook.sort((a, b) => b.totalUnits.compareTo(a.totalUnits));
-    final longest = finishedPhysicalOrEbook.isNotEmpty
-        ? finishedPhysicalOrEbook.first
-        : store.libraryBooks.first;
-
-    final slides = <_WrappedSlideData>[
-      _WrappedSlideData(
-        kicker: 'FOLIO WRAPPED · 2026',
-        headline: '${store.finishedCountThisYear} Books.\nOne Great Year.',
-        body:
-            'You read ${store.totalPagesEquivalent} page-equivalents and listened to ${store.totalAudioHours} hours of audiobooks across every format.',
-        bg: const [Color(0xFF234236), Color(0xFF142820)],
-        accent: const Color(0xFFE5B55C),
-      ),
-      _WrappedSlideData(
-        kicker: 'YOUR READING MOOD',
-        headline: topMood,
-        body:
-            'Paired with $topGenre, you gravitated toward richly textured worlds that stayed with you long after the final page.',
-        bg: const [Color(0xFF8C3B2F), Color(0xFF5A221A)],
-        accent: const Color(0xFFF4D9B0),
-      ),
-      _WrappedSlideData(
-        kicker: 'LONGEST JOURNEY',
-        headline: longest.title,
-        body: '${longest.author} · ${longest.lengthSummary}. Worth every single chapter.',
-        bg: const [Color(0xFF2C3E55), Color(0xFF182433)],
-        accent: const Color(0xFF9AC2B8),
-        book: longest,
-      ),
-      _WrappedSlideData(
-        kicker: 'CONSISTENCY AWARD',
-        headline: '${store.streakDays}-Day\nStreak',
-        body:
-            'You saved ${store.quotes.length} passages to your Folio Journal and kept your daily reading habit thriving.',
-        bg: const [Color(0xFF4A313D), Color(0xFF2B1A23)],
-        accent: const Color(0xFFE5B55C),
-      ),
-      const _WrappedSlideData(
-        kicker: 'YOUR READER PERSONA',
-        headline: 'The Format\nNomad',
-        body:
-            'Paperback at bedtime, audiobook on the commute, manga on Sunday mornings—you never let a format slow a good story down.',
-        bg: [Color(0xFF1E1D1B), Color(0xFF332D26)],
-        accent: Color(0xFFE08563),
-      ),
-    ];
+    final slides = (store.libraryBooks.isEmpty && store.sessions.isEmpty)
+        ? <_WrappedSlideData>[
+            _WrappedSlideData(
+              kicker: 'FOLIO WRAPPED · $year',
+              headline: 'Your story\nhasn’t started\nyet.',
+              body:
+                  'Add a book and log your first reading session. Once you read, Folio builds this Year-in-Review strictly from your real progress.',
+              bg: const [Color(0xFF234236), Color(0xFF142820)],
+              accent: const Color(0xFFE5B55C),
+            ),
+          ]
+        : <_WrappedSlideData>[
+            _WrappedSlideData(
+              kicker: 'FOLIO WRAPPED · $year',
+              headline:
+                  '${store.finishedCountThisYear} ${store.finishedCountThisYear == 1 ? 'Book' : 'Books'}.\nReal Progress.',
+              body:
+                  'You logged ${store.totalPagesEquivalent} page-equivalents and ${store.totalAudioHours} audiobook hours so far.',
+              bg: const [Color(0xFF234236), Color(0xFF142820)],
+              accent: const Color(0xFFE5B55C),
+            ),
+            if (longest != null)
+              _WrappedSlideData(
+                kicker: 'LONGEST FINISHED READ',
+                headline: longest.title,
+                body: '${longest.author} · ${longest.lengthSummary}.',
+                bg: const [Color(0xFF2C3E55), Color(0xFF182433)],
+                accent: const Color(0xFF9AC2B8),
+                book: longest,
+              ),
+            _WrappedSlideData(
+              kicker: 'HABIT & NOTES',
+              headline: '${store.streakDays}-Day\nStreak',
+              body:
+                  '${store.quotes.length} saved quotes & notes${topGenre != null ? ' · Top genre: $topGenre' : ''}.',
+              bg: const [Color(0xFF4A313D), Color(0xFF2B1A23)],
+              accent: const Color(0xFFE5B55C),
+            ),
+          ];
 
     return Scaffold(
-      backgroundColor: slides[_index].bg.last,
+      backgroundColor: slides[_index.clamp(0, slides.length - 1)].bg.last,
       body: SafeArea(
         child: Column(
           children: [
-            // Progress bars + close
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
               child: Row(
@@ -171,7 +161,7 @@ class _WrappedScreenState extends State<WrappedScreen> {
                             s.headline,
                             style: FolioTheme.editorialSerif.copyWith(
                               color: const Color(0xFFFFF8EC),
-                              fontSize: s.book != null ? 28 : 40,
+                              fontSize: s.book != null ? 28 : 38,
                               fontWeight: FontWeight.w700,
                               height: 1.08,
                             ),
@@ -197,7 +187,9 @@ class _WrappedScreenState extends State<WrappedScreen> {
               child: Row(
                 children: [
                   Text(
-                    'Swipe · ${_index + 1} / ${slides.length}',
+                    slides.length == 1
+                        ? 'Ready when you are'
+                        : 'Swipe · ${_index + 1} / ${slides.length}',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.72),
                       fontSize: 12.5,

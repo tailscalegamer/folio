@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../models/book.dart';
 import '../state/folio_store.dart';
@@ -29,48 +31,85 @@ class _AddBookOrScanSheet extends StatefulWidget {
 class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
   late int _tab;
   final _isbnController = TextEditingController();
+  MobileScannerController? _scannerController;
   Book? _matchedBook;
   String? _lookupMessage;
   bool _isLookingUp = false;
+  bool _torchOn = false;
+  String? _lastScannedIsbn;
 
-  // Manual add fields
+  // Manual entry fields
   final _titleController = TextEditingController();
   final _authorController = TextEditingController();
-  final _unitsController = TextEditingController(text: '320');
+  final _unitsController = TextEditingController(text: '300');
+  final _coverUrlController = TextEditingController();
+  final _synopsisController = TextEditingController();
   BookFormat _format = BookFormat.physical;
   ShelfStatus _shelf = ShelfStatus.tbr;
+
+  bool get _supportsLiveCamera => !kIsWeb;
 
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    if (_supportsLiveCamera) {
+      _scannerController = MobileScannerController(
+        detectionSpeed: DetectionSpeed.noDuplicates,
+        formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA],
+      );
+    }
   }
 
   @override
   void dispose() {
+    _scannerController?.dispose();
     _isbnController.dispose();
     _titleController.dispose();
     _authorController.dispose();
     _unitsController.dispose();
+    _coverUrlController.dispose();
+    _synopsisController.dispose();
     super.dispose();
   }
 
-  Future<void> _runLookup(String isbn) async {
+  Future<void> _runLookup(String rawIsbn) async {
+    final cleaned = rawIsbn.replaceAll(RegExp(r'[^0-9Xx]'), '');
+    if (cleaned.length < 10) {
+      setState(() {
+        _lookupMessage = 'Enter a valid 10- or 13-digit ISBN barcode.';
+      });
+      return;
+    }
     final store = FolioScope.of(context);
     setState(() {
-      _isbnController.text = isbn;
+      _isbnController.text = cleaned;
       _isLookingUp = true;
       _lookupMessage = null;
+      _matchedBook = null;
     });
-    final match = await store.lookupByIsbnOnline(isbn);
+    final match = await store.lookupByIsbnOnline(cleaned);
     if (!mounted) return;
     setState(() {
       _isLookingUp = false;
       _matchedBook = match;
       _lookupMessage = match == null
-          ? 'No match locally or on ${store.metadataProviderName}. Switch to Manual Entry to log it.'
+          ? 'Not found on ${store.metadataProviderName} (or offline). Tap "Fill Manually" to save it with ISBN $cleaned.'
           : null;
     });
+  }
+
+  void _onBarcodeDetect(BarcodeCapture capture) {
+    if (_isLookingUp) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue ?? '';
+      final cleaned = raw.replaceAll(RegExp(r'[^0-9Xx]'), '');
+      if (cleaned.length >= 10 && cleaned != _lastScannedIsbn) {
+        _lastScannedIsbn = cleaned;
+        _runLookup(cleaned);
+        break;
+      }
+    }
   }
 
   @override
@@ -99,7 +138,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                 ButtonSegment(
                   value: 0,
                   icon: Icon(Icons.qr_code_scanner_rounded, size: 18),
-                  label: Text('ISBN Scanner'),
+                  label: Text('Scan ISBN'),
                 ),
                 ButtonSegment(
                   value: 1,
@@ -110,7 +149,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
               selected: {_tab},
               onSelectionChanged: (s) => setState(() => _tab = s.first),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             if (_tab == 0) _buildScannerTab(c) else _buildManualTab(c),
           ],
         ),
@@ -122,69 +161,92 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Stylized camera viewfinder placeholder (ready for mobile_scanner on device)
-        Container(
-          width: double.infinity,
-          height: 158,
-          decoration: BoxDecoration(
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            width: double.infinity,
+            height: 196,
             color: const Color(0xFF1A1917),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: c.forest.withValues(alpha: 0.7), width: 1.5),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              // Viewfinder corners
-              Container(
-                width: 210,
-                height: 92,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFFE5B55C).withValues(alpha: 0.9),
-                    width: 2,
+            child: Stack(
+              fit: StackFit.expand,
+              alignment: Alignment.center,
+              children: [
+                if (_supportsLiveCamera && _scannerController != null)
+                  MobileScanner(
+                    controller: _scannerController!,
+                    onDetect: _onBarcodeDetect,
+                    errorBuilder: (context, error) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.videocam_off_outlined,
+                                color: Colors.white70,
+                                size: 30,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Camera unavailable (${error.errorCode.name}).\nType an ISBN below or use Manual Entry.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                else
+                  const Center(
+                    child: Text(
+                      'Live camera scanner works on Android & iOS.\nEnter an ISBN-13 below on Web.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                    ),
+                  ),
+                IgnorePointer(
+                  child: Center(
+                    child: Container(
+                      width: 220,
+                      height: 100,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFE5B55C).withValues(alpha: 0.9),
+                          width: 2,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Container(
-                width: 192,
-                height: 2,
-                color: c.terracotta,
-              ),
-              Positioned(
-                bottom: 12,
-                child: Text(
-                  'Camera preview ready · tap a sample ISBN to simulate scan',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.8),
-                    fontSize: 11,
+                if (_supportsLiveCamera && _scannerController != null)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: IconButton.filledTonal(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: Icon(
+                        _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                        size: 19,
+                      ),
+                      onPressed: () async {
+                        await _scannerController!.toggleTorch();
+                        if (mounted) setState(() => _torchOn = !_torchOn);
+                      },
+                    ),
                   ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ActionChip(
-              avatar: const Icon(Icons.qr_code_rounded, size: 15),
-              label: const Text('Scan "Babel"'),
-              onPressed: () => _runLookup('9780063021426'),
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.qr_code_rounded, size: 15),
-              label: const Text('Scan "Frieren"'),
-              onPressed: () => _runLookup('9781974725762'),
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.qr_code_rounded, size: 15),
-              label: const Text('Scan "Coffee..."'),
-              onPressed: () => _runLookup('9781335430991'),
-            ),
-          ],
         ),
         const SizedBox(height: 14),
         Row(
@@ -194,8 +256,8 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                 controller: _isbnController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Or type ISBN-13',
-                  hintText: '9780063021426',
+                  labelText: 'Or type ISBN-10 / ISBN-13',
+                  hintText: '9781635575637',
                 ),
                 onSubmitted: _runLookup,
               ),
@@ -226,6 +288,12 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
         if (_lookupMessage != null) ...[
           const SizedBox(height: 12),
           Text(_lookupMessage!, style: TextStyle(color: c.terracotta, fontSize: 13)),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => setState(() => _tab = 1),
+            icon: const Icon(Icons.edit_note_rounded, size: 17),
+            label: const Text('Fill Manually'),
+          ),
         ],
         if (_matchedBook != null) ...[
           const SizedBox(height: 16),
@@ -245,20 +313,23 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                     children: [
                       Text(
                         _matchedBook!.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
                         _matchedBook!.author,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Text(
-                        '${_matchedBook!.format.label} · ${_matchedBook!.lengthSummary}',
+                        '${_matchedBook!.lengthSummary} · ${_matchedBook!.publicationYear}',
                         style: TextStyle(fontSize: 11.5, color: c.inkMuted),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: c.forest),
                   onPressed: () {
@@ -270,7 +341,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                       ),
                     );
                   },
-                  child: Text(_matchedBook!.inLibrary ? 'In Library' : 'Add'),
+                  child: const Text('Add'),
                 ),
               ],
             ),
@@ -287,19 +358,37 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
         TextField(
           controller: _titleController,
           decoration: const InputDecoration(
-            labelText: 'Title',
+            labelText: 'Title *',
             hintText: 'e.g., Circe',
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         TextField(
           controller: _authorController,
           decoration: const InputDecoration(
-            labelText: 'Author',
+            labelText: 'Author *',
             hintText: 'e.g., Madeline Miller',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _isbnController,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'ISBN (optional — auto-fetches cover from Open Library)',
+            hintText: '9780316556347',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _coverUrlController,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            labelText: 'Custom cover image URL (optional)',
+            hintText: 'https://...',
+          ),
+        ),
+        const SizedBox(height: 12),
         Text('Format', style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 8),
         Wrap(
@@ -346,7 +435,15 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _synopsisController,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Notes or synopsis (optional)',
+          ),
+        ),
+        const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           child: FilledButton(
@@ -362,7 +459,9 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
               final author = _authorController.text.trim();
               if (title.isEmpty || author.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please enter both a title and author.')),
+                  const SnackBar(
+                    content: Text('Please enter both a title and author.'),
+                  ),
                 );
                 return;
               }
@@ -374,6 +473,10 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                 format: _format,
                 totalUnits: total,
                 shelf: _shelf,
+                coverUrl: _coverUrlController.text.trim().isEmpty
+                    ? null
+                    : _coverUrlController.text.trim(),
+                synopsis: _synopsisController.text,
               );
               Navigator.of(context).pop();
               ScaffoldMessenger.of(context).showSnackBar(

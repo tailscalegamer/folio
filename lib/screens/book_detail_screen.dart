@@ -49,6 +49,18 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             icon: const Icon(Icons.rate_review_outlined),
             onPressed: () => _showAddReviewSheet(context, book),
           ),
+          if (store.libraryBooks.any((b) => b.id == book.id))
+            IconButton(
+              tooltip: 'Remove from library',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () {
+                store.removeFromLibrary(book.id);
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Removed "${book.title}" from library.')),
+                );
+              },
+            ),
         ],
       ),
       body: ListView(
@@ -99,25 +111,28 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                       '${book.author} · ${book.publicationYear}',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        StarRatingDisplay(rating: book.communityRating, size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          book.communityRating.toStringAsFixed(1),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: c.ink,
-                            fontSize: 13,
+                    if (book.communityRating > 0) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          StarRatingDisplay(rating: book.communityRating, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            book.communityRating.toStringAsFixed(1),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: c.ink,
+                              fontSize: 13,
+                            ),
                           ),
-                        ),
-                        Text(
-                          ' (${book.ratingsCount})',
-                          style: TextStyle(color: c.inkMuted, fontSize: 12),
-                        ),
-                      ],
-                    ),
+                          if (book.ratingsCount > 0)
+                            Text(
+                              ' (${book.ratingsCount})',
+                              style: TextStyle(color: c.inkMuted, fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     Wrap(
                       spacing: 6,

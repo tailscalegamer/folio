@@ -18,15 +18,15 @@ class MonthlyBarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.folio;
-    final maxVal = values.isEmpty ? 1.0 : values.reduce(math.max);
-    final peakIdx = values.indexOf(maxVal);
+    final maxVal = values.isEmpty ? 0.0 : values.reduce(math.max);
+    final peakIdx = maxVal > 0 ? values.indexOf(maxVal) : -1;
 
     return SizedBox(
       height: height,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: List.generate(values.length, (i) {
-          final ratio = maxVal == 0 ? 0.0 : (values[i] / maxVal).clamp(0.05, 1.0);
+          final ratio = maxVal <= 0 ? 0.04 : (values[i] / maxVal).clamp(0.05, 1.0);
           final isPeak = i == peakIdx;
           return Expanded(
             child: Padding(
@@ -54,9 +54,11 @@ class MonthlyBarChart extends StatelessWidget {
                         widthFactor: 0.78,
                         child: Container(
                           decoration: BoxDecoration(
-                            color: isPeak
-                                ? c.terracotta
-                                : c.forest.withValues(alpha: 0.78),
+                            color: maxVal <= 0
+                                ? c.surfaceMuted
+                                : (isPeak
+                                    ? c.terracotta
+                                    : c.forest.withValues(alpha: 0.78)),
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(6),
                               bottom: Radius.circular(2),

@@ -7,84 +7,153 @@ import '../models/book.dart';
 import '../services/book_api_service.dart';
 
 class FolioStore extends ChangeNotifier {
-  FolioStore({BookMetadataService? metadataService})
-      : _metadataService = metadataService ?? OpenLibraryService() {
-    _books = SeedData.initialBooks();
-    _quotes = SeedData.initialQuotes();
-    _reviews = SeedData.initialReviews();
-    _activity = SeedData.initialActivity();
-    _buddyReads = SeedData.initialBuddyReads();
-    _challenges = SeedData.initialChallenges();
-    _dailyMinutes = SeedData.dailyMinutesHeatmap();
-  }
+  FolioStore({
+    BookMetadataService? metadataService,
+    UserProfile? initialProfile,
+  })  : _metadataService = metadataService ?? OpenLibraryService(),
+        _profile = initialProfile ?? const UserProfile();
 
   final BookMetadataService _metadataService;
   String get metadataProviderName => _metadataService.providerName;
+  String get coversProviderName => _metadataService.coversProviderName;
 
-  static const _kDarkModeKey = 'folio_dark_mode';
-  static const _kGoalKey = 'folio_annual_goal';
-  static const _kStreakKey = 'folio_streak_days';
-  static const _kQuotesKey = 'folio_quotes_v1';
-  static const _kBookOverridesKey = 'folio_book_overrides_v1';
-  static const _kExcludedWarningsKey = 'folio_excluded_warnings_v1';
+  static const _kDarkModeKey = 'folio_dark_mode_v2';
+  static const _kGoalKey = 'folio_annual_goal_v2';
+  static const _kProfileKey = 'folio_profile_v2';
+  static const _kBooksKey = 'folio_books_v2';
+  static const _kQuotesKey = 'folio_quotes_v2';
+  static const _kReviewsKey = 'folio_reviews_v2';
+  static const _kSessionsKey = 'folio_sessions_v2';
+  static const _kExcludedWarningsKey = 'folio_excluded_warnings_v2';
+  static const _kSocialPreviewKey = 'folio_social_preview_v2';
 
   SharedPreferences? _prefs;
+  bool _loaded = false;
 
-  late List<Book> _books;
-  late List<QuoteNote> _quotes;
-  late List<BookReview> _reviews;
-  late List<FriendActivity> _activity;
-  late List<BuddyRead> _buddyReads;
-  late List<ReadingChallenge> _challenges;
-  late List<int> _dailyMinutes;
+  /// Only books the user actually added to their library (persisted locally).
+  List<Book> _books = [];
+  /// Transient search/ISBN results from Open Library (not persisted until added).
+  List<Book> _catalogCache = [];
+  List<QuoteNote> _quotes = [];
+  List<BookReview> _reviews = [];
+  List<ReadingSession> _sessions = [];
+  List<FriendActivity> _previewActivity = SeedData.socialPreviewActivity();
+  List<BuddyRead> _previewBuddyReads = SeedData.socialPreviewBuddyReads();
 
+  UserProfile _profile;
   bool _darkMode = false;
-  int _annualGoal = 36;
-  final int _completedThisYearBaseline = 24; // plus finished library books
-  int _streakDays = 38;
+  int _annualGoal = 12;
+  bool _showSocialPreview = false;
   Set<String> _excludedWarnings = {};
   final Set<String> _revealedSpoilers = {};
 
+  bool get loaded => _loaded;
+  UserProfile get profile => _profile;
   bool get darkMode => _darkMode;
   int get annualGoal => _annualGoal;
-  int get streakDays => _streakDays;
+  bool get showSocialPreview => _showSocialPreview;
+
+  List<Book> get libraryBooks => List.unmodifiable(_books);
   List<Book> get allBooks => List.unmodifiable(_books);
-  List<Book> get libraryBooks =>
-      _books.where((b) => b.inLibrary).toList(growable: false);
-  List<Book> get discoverBooks =>
-      _books.where((b) => !b.inLibrary).toList(growable: false);
   List<QuoteNote> get quotes => List.unmodifiable(_quotes);
   List<BookReview> get reviews => List.unmodifiable(_reviews);
-  List<FriendActivity> get activity => List.unmodifiable(_activity);
-  List<BuddyRead> get buddyReads => List.unmodifiable(_buddyReads);
-  List<int> get dailyMinutes => List.unmodifiable(_dailyMinutes);
+  List<BookReview> get myReviews =>
+      _reviews.where((r) => r.isLocalMine).toList(growable: false);
+  List<ReadingSession> get sessions => List.unmodifiable(_sessions);
+  List<FriendActivity> get activity =>
+      _showSocialPreview ? List.unmodifiable(_previewActivity) : const [];
+  List<BuddyRead> get buddyReads =>
+      _showSocialPreview ? List.unmodifiable(_previewBuddyReads) : const [];
   Set<String> get excludedWarnings => Set.unmodifiable(_excludedWarnings);
 
+  /// Real count of books finished in the current calendar year.
   int get finishedCountThisYear {
-    final finishedInLibrary =
-        _books.where((b) => b.inLibrary && b.shelf == ShelfStatus.finished).length;
-    return _completedThisYearBaseline + finishedInLibrary;
+    final year = DateTime.now().year;
+    return _books
+        .where((b) =>
+            b.shelf == ShelfStatus.finished &&
+            (b.finishedDate == null || b.finishedDate!.year == year))
+        .length;
   }
 
-  List<ReadingChallenge> get challenges {
-    return _challenges.map((c) {
-      if (c.id == 'c1') {
-        return ReadingChallenge(
-          id: c.id,
-          title: c.title,
-          subtitle: c.subtitle,
+  /// Real count of distinct reading formats finished by the user.
+  int get formatsFinishedCount {
+    return _books
+        .where((b) => b.shelf == ShelfStatus.finished)
+        .map((b) => b.format)
+        .toSet()
+        .length;
+  }
+
+  /// Real consecutive reading streak calculated strictly from logged sessions.
+  int get streakDays {
+    if (_sessions.isEmpty) return 0;
+    final activeDays = _sessions
+        .map((s) => DateTime(s.date.year, s.date.month, s.date.day))
+        .toSet();
+    final now = DateTime.now();
+    var cursor = DateTime(now.year, now.month, now.day);
+    if (!activeDays.contains(cursor)) {
+      cursor = cursor.subtract(const Duration(days: 1));
+      if (!activeDays.contains(cursor)) return 0;
+    }
+    int count = 0;
+    while (activeDays.contains(cursor)) {
+      count += 1;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return count;
+  }
+
+  /// Last 70 days of real logged reading minutes (oldest → today).
+  List<int> get dailyMinutes {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final byDay = <DateTime, int>{};
+    for (final s in _sessions) {
+      final d = DateTime(s.date.year, s.date.month, s.date.day);
+      byDay[d] = (byDay[d] ?? 0) + s.minutesSpent;
+    }
+    return List<int>.generate(70, (idx) {
+      final day = today.subtract(Duration(days: 69 - idx));
+      return byDay[day] ?? 0;
+    });
+  }
+
+  /// 12 months (Jan..Dec) of real pages-equivalent logged in the current year.
+  List<double> get monthlyPages {
+    final year = DateTime.now().year;
+    final totals = List<double>.filled(12, 0.0);
+    for (final s in _sessions) {
+      if (s.date.year == year) {
+        totals[s.date.month - 1] += s.pagesEquivalent;
+      }
+    }
+    return totals;
+  }
+
+  List<ReadingChallenge> get challenges => [
+        ReadingChallenge(
+          id: 'c_goal',
+          title: '${DateTime.now().year} Reading Goal',
+          subtitle: 'Annual book target across all formats',
           completed: finishedCountThisYear,
           target: _annualGoal,
-          accentHex: c.accentHex,
-        );
-      }
-      return c;
-    }).toList(growable: false);
-  }
+          accentHex: 0xFF2B5243,
+        ),
+        ReadingChallenge(
+          id: 'c_formats',
+          title: 'All-Format Explorer',
+          subtitle: 'Finish print, e-book, audio & manga',
+          completed: formatsFinishedCount,
+          target: 4,
+          accentHex: 0xFFC26242,
+        ),
+      ];
 
   List<String> get customLists {
     final set = <String>{};
-    for (final book in libraryBooks) {
+    for (final book in _books) {
       set.addAll(book.customLists);
     }
     return set.toList()..sort();
@@ -92,6 +161,9 @@ class FolioStore extends ChangeNotifier {
 
   Book? bookById(String id) {
     for (final b in _books) {
+      if (b.id == id) return b;
+    }
+    for (final b in _catalogCache) {
       if (b.id == id) return b;
     }
     return null;
@@ -119,10 +191,24 @@ class FolioStore extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       _prefs = prefs;
       _darkMode = prefs.getBool(_kDarkModeKey) ?? false;
-      _annualGoal = prefs.getInt(_kGoalKey) ?? 36;
-      _streakDays = prefs.getInt(_kStreakKey) ?? 38;
+      _annualGoal = prefs.getInt(_kGoalKey) ?? 12;
+      _showSocialPreview = prefs.getBool(_kSocialPreviewKey) ?? false;
       _excludedWarnings =
           (prefs.getStringList(_kExcludedWarningsKey) ?? const []).toSet();
+
+      final profileJson = prefs.getString(_kProfileKey);
+      if (profileJson != null) {
+        _profile =
+            UserProfile.fromJson(jsonDecode(profileJson) as Map<String, dynamic>);
+      }
+
+      final booksJson = prefs.getString(_kBooksKey);
+      if (booksJson != null) {
+        final decoded = jsonDecode(booksJson) as List<dynamic>;
+        _books = decoded
+            .map((e) => Book.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
 
       final quotesJson = prefs.getString(_kQuotesKey);
       if (quotesJson != null) {
@@ -132,50 +218,108 @@ class FolioStore extends ChangeNotifier {
             .toList();
       }
 
-      final overridesJson = prefs.getString(_kBookOverridesKey);
-      if (overridesJson != null) {
-        final decoded = jsonDecode(overridesJson) as Map<String, dynamic>;
-        _books = _books.map((book) {
-          final entry = decoded[book.id] as Map<String, dynamic>?;
-          if (entry == null) return book;
-          return book.copyWith(
-            shelf: ShelfStatus.values[entry['shelf'] as int? ?? book.shelf.index],
-            currentUnit: entry['currentUnit'] as int? ?? book.currentUnit,
-            userRating: (entry['userRating'] as num?)?.toDouble(),
-            audioSpeed: (entry['audioSpeed'] as num?)?.toDouble(),
-            inLibrary: entry['inLibrary'] as bool? ?? book.inLibrary,
-          );
-        }).toList();
+      final reviewsJson = prefs.getString(_kReviewsKey);
+      if (reviewsJson != null) {
+        final decoded = jsonDecode(reviewsJson) as List<dynamic>;
+        _reviews = decoded
+            .map((e) => BookReview.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
-      notifyListeners();
+
+      final sessionsJson = prefs.getString(_kSessionsKey);
+      if (sessionsJson != null) {
+        final decoded = jsonDecode(sessionsJson) as List<dynamic>;
+        _sessions = decoded
+            .map((e) => ReadingSession.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
     } catch (_) {
-      // Gracefully fall back to in-memory seed data if prefs are unavailable.
+      // Keep clean empty in-memory state if local storage isn't available.
+    } finally {
+      _loaded = true;
+      notifyListeners();
     }
   }
 
-  void _saveOverrides() {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    final map = <String, dynamic>{};
-    for (final b in _books) {
-      map[b.id] = {
-        'shelf': b.shelf.index,
-        'currentUnit': b.currentUnit,
-        'userRating': b.userRating,
-        'audioSpeed': b.audioSpeed,
-        'inLibrary': b.inLibrary,
-      };
-    }
-    prefs.setString(_kBookOverridesKey, jsonEncode(map));
+  void _saveBooks() {
+    _prefs?.setString(
+      _kBooksKey,
+      jsonEncode(_books.map((b) => b.toJson()).toList()),
+    );
   }
 
   void _saveQuotes() {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    prefs.setString(
+    _prefs?.setString(
       _kQuotesKey,
       jsonEncode(_quotes.map((q) => q.toJson()).toList()),
     );
+  }
+
+  void _saveReviews() {
+    _prefs?.setString(
+      _kReviewsKey,
+      jsonEncode(_reviews.map((r) => r.toJson()).toList()),
+    );
+  }
+
+  void _saveSessions() {
+    _prefs?.setString(
+      _kSessionsKey,
+      jsonEncode(_sessions.map((s) => s.toJson()).toList()),
+    );
+  }
+
+  void _saveProfile() {
+    _prefs?.setString(_kProfileKey, jsonEncode(_profile.toJson()));
+  }
+
+  void updateProfile(UserProfile next) {
+    _profile = next;
+    _saveProfile();
+    notifyListeners();
+  }
+
+  void completeOnboarding({
+    required String displayName,
+    required String handle,
+    required String bio,
+    required int avatarHex,
+    required int annualGoal,
+    required List<BookFormat> preferredFormats,
+    required List<String> favoriteGenres,
+    required List<String> favoriteMoods,
+    required Set<String> excludedWarnings,
+  }) {
+    final cleanName = displayName.trim().isEmpty ? 'Reader' : displayName.trim();
+    final cleanHandle = handle.trim().isEmpty
+        ? '@${cleanName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')}'
+        : (handle.trim().startsWith('@') ? handle.trim() : '@${handle.trim()}');
+
+    _profile = UserProfile(
+      displayName: cleanName,
+      handle: cleanHandle,
+      bio: bio.trim(),
+      avatarHex: avatarHex,
+      preferredFormats: preferredFormats.isEmpty
+          ? const [BookFormat.physical, BookFormat.ebook]
+          : preferredFormats,
+      favoriteGenres: favoriteGenres,
+      favoriteMoods: favoriteMoods,
+      onboardingCompleted: true,
+    );
+    _annualGoal = annualGoal.clamp(1, 365);
+    _excludedWarnings = Set<String>.from(excludedWarnings);
+
+    _saveProfile();
+    _prefs?.setInt(_kGoalKey, _annualGoal);
+    _prefs?.setStringList(_kExcludedWarningsKey, _excludedWarnings.toList());
+    notifyListeners();
+  }
+
+  void reopenOnboarding() {
+    _profile = _profile.copyWith(onboardingCompleted: false);
+    _saveProfile();
+    notifyListeners();
   }
 
   void toggleDarkMode() {
@@ -190,6 +334,12 @@ class FolioStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleShowSocialPreview(bool enabled) {
+    _showSocialPreview = enabled;
+    _prefs?.setBool(_kSocialPreviewKey, _showSocialPreview);
+    notifyListeners();
+  }
+
   void toggleExcludedWarning(String warning) {
     if (_excludedWarnings.contains(warning)) {
       _excludedWarnings.remove(warning);
@@ -200,11 +350,36 @@ class FolioStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds an existing catalog/API book into the user's persisted library.
   void addToLibrary(String bookId, {ShelfStatus shelf = ShelfStatus.tbr}) {
-    final idx = _books.indexWhere((b) => b.id == bookId);
-    if (idx == -1) return;
-    _books[idx] = _books[idx].copyWith(inLibrary: true, shelf: shelf);
-    _saveOverrides();
+    final libIdx = _books.indexWhere((b) => b.id == bookId);
+    if (libIdx != -1) {
+      moveShelf(bookId, shelf);
+      return;
+    }
+    final cacheIdx = _catalogCache.indexWhere((b) => b.id == bookId);
+    if (cacheIdx == -1) return;
+    final src = _catalogCache[cacheIdx];
+    final added = src.copyWith(
+      inLibrary: true,
+      shelf: shelf,
+      currentUnit: shelf == ShelfStatus.finished ? src.totalUnits : 0,
+      finishedDate: shelf == ShelfStatus.finished ? DateTime.now() : null,
+    );
+    _books = [added, ..._books];
+    _saveBooks();
+    notifyListeners();
+  }
+
+  void removeFromLibrary(String bookId) {
+    _books = _books.where((b) => b.id != bookId).toList();
+    _quotes = _quotes.where((q) => q.bookId != bookId).toList();
+    _reviews = _reviews.where((r) => r.bookId != bookId).toList();
+    _sessions = _sessions.where((s) => s.bookId != bookId).toList();
+    _saveBooks();
+    _saveQuotes();
+    _saveReviews();
+    _saveSessions();
     notifyListeners();
   }
 
@@ -215,10 +390,12 @@ class FolioStore extends ChangeNotifier {
     required BookFormat format,
     required int totalUnits,
     ShelfStatus shelf = ShelfStatus.tbr,
-    List<String> moods = const ['Reflective'],
-    List<String> genres = const ['Fiction'],
+    String? coverUrl,
+    String synopsis = '',
+    List<String> moods = const [],
+    List<String> genres = const [],
   }) {
-    final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
+    final id = 'manual_${DateTime.now().millisecondsSinceEpoch}';
     final palette = [
       (0xFF2B5243, 0xFFE5C896),
       (0xFF8C3B2F, 0xFFF2CC8F),
@@ -227,34 +404,50 @@ class FolioStore extends ChangeNotifier {
       (0xFF354F5E, 0xFFCAD2C5),
     ];
     final choice = palette[_books.length % palette.length];
+    final cleanedIsbn = isbn.trim();
+    final effectiveCover = (coverUrl != null && coverUrl.trim().isNotEmpty)
+        ? coverUrl.trim()
+        : (cleanedIsbn.length >= 10
+            ? OpenLibraryService.coverUrlFromIsbn(cleanedIsbn)
+            : null);
+
     final newBook = Book(
       id: id,
       title: title.trim(),
       author: author.trim(),
-      isbn: isbn.trim().isEmpty ? '9780000000000' : isbn.trim(),
+      isbn: cleanedIsbn,
       format: format,
       shelf: shelf,
       totalUnits: totalUnits.clamp(1, 5000),
-      currentUnit: shelf == ShelfStatus.finished ? totalUnits : 0,
-      genres: genres,
+      currentUnit: shelf == ShelfStatus.finished ? totalUnits.clamp(1, 5000) : 0,
+      genres: genres.isEmpty ? const ['General'] : genres,
       moods: moods,
       tropes: const [],
       contentWarnings: const [],
       pace: ReadingPace.medium,
       publicationYear: DateTime.now().year,
-      synopsis: 'Added manually to your Folio library.',
+      synopsis: synopsis.trim().isEmpty
+          ? 'Added manually to your Folio library.'
+          : synopsis.trim(),
       coverPrimaryHex: choice.$1,
       coverAccentHex: choice.$2,
       coverMotif: CoverMotif.values[_books.length % CoverMotif.values.length],
+      coverUrl: effectiveCover,
+      finishedDate: shelf == ShelfStatus.finished ? DateTime.now() : null,
       inLibrary: true,
     );
     _books = [newBook, ..._books];
+    if (shelf == ShelfStatus.finished) {
+      _recordSession(newBook, newBook.totalUnits);
+    }
+    _saveBooks();
     notifyListeners();
   }
 
   Book? lookupByIsbn(String isbn) {
     final cleaned = isbn.replaceAll(RegExp(r'[^0-9Xx]'), '');
-    for (final b in _books) {
+    if (cleaned.isEmpty) return null;
+    for (final b in [..._books, ..._catalogCache]) {
       if (b.isbn.replaceAll(RegExp(r'[^0-9Xx]'), '') == cleaned) {
         return b;
       }
@@ -274,40 +467,56 @@ class FolioStore extends ChangeNotifier {
   Future<List<Book>> searchOnline(String query) async {
     final remote = await _metadataService.searchBooks(query);
     for (final book in remote) {
-      if (bookById(book.id) == null) {
-        _books = [..._books, book];
-      }
+      upsertExternalBook(book, notify: false);
     }
-    if (remote.isNotEmpty) notifyListeners();
     return remote;
   }
 
-  void upsertExternalBook(Book book) {
-    if (bookById(book.id) == null) {
-      _books = [..._books, book];
-      notifyListeners();
+  void upsertExternalBook(Book book, {bool notify = true}) {
+    final inLib = _books.any((b) => b.id == book.id);
+    if (inLib) return;
+    final idx = _catalogCache.indexWhere((b) => b.id == book.id);
+    if (idx == -1) {
+      _catalogCache = [..._catalogCache, book];
+    } else {
+      _catalogCache[idx] = book;
     }
+    if (notify) notifyListeners();
   }
 
   void moveShelf(String bookId, ShelfStatus newShelf) {
     final idx = _books.indexWhere((b) => b.id == bookId);
-    if (idx == -1) return;
+    if (idx == -1) {
+      addToLibrary(bookId, shelf: newShelf);
+      return;
+    }
     final b = _books[idx];
     int nextUnit = b.currentUnit;
     DateTime? finishedDate = b.finishedDate;
+    bool clearFinished = false;
+    int delta = 0;
+
     if (newShelf == ShelfStatus.finished) {
+      delta = (b.totalUnits - b.currentUnit).clamp(0, b.totalUnits);
       nextUnit = b.totalUnits;
       finishedDate = DateTime.now();
     } else if (newShelf == ShelfStatus.tbr) {
       nextUnit = 0;
+      clearFinished = true;
+    } else {
+      clearFinished = true;
     }
-    _books[idx] = b.copyWith(
+
+    final updated = b.copyWith(
       shelf: newShelf,
       currentUnit: nextUnit,
       finishedDate: finishedDate,
+      clearFinishedDate: clearFinished,
       inLibrary: true,
     );
-    _saveOverrides();
+    _books[idx] = updated;
+    if (delta > 0) _recordSession(updated, delta);
+    _saveBooks();
     notifyListeners();
   }
 
@@ -320,8 +529,10 @@ class FolioStore extends ChangeNotifier {
     if (idx == -1) return;
     final b = _books[idx];
     final clamped = currentUnit.clamp(0, b.totalUnits);
+    final delta = (clamped - b.currentUnit).clamp(0, b.totalUnits);
     final finished = clamped >= b.totalUnits;
-    _books[idx] = b.copyWith(
+
+    final updated = b.copyWith(
       currentUnit: clamped,
       audioSpeed: audioSpeed ?? b.audioSpeed,
       shelf: finished
@@ -331,23 +542,44 @@ class FolioStore extends ChangeNotifier {
               : b.shelf),
       finishedDate: finished ? DateTime.now() : b.finishedDate,
     );
-    // Keep buddy read progress synced if this book has one.
-    final brIdx = _buddyReads.indexWhere((br) => br.bookId == bookId);
-    if (brIdx != -1) {
-      _buddyReads[brIdx] = _buddyReads[brIdx]
-          .copyWith(myProgressPercent: _books[idx].progressPercent);
-    }
-    // Bump today's streak activity
-    if (_dailyMinutes.isNotEmpty) {
-      final last = _dailyMinutes.last;
-      if (last == 0) _streakDays += 1;
-      _dailyMinutes = [
-        ..._dailyMinutes.sublist(0, _dailyMinutes.length - 1),
-        (last + 15).clamp(0, 120),
-      ];
-    }
-    _saveOverrides();
+    _books[idx] = updated;
+    if (delta > 0) _recordSession(updated, delta);
+    _saveBooks();
     notifyListeners();
+  }
+
+  void _recordSession(Book book, int unitsDelta) {
+    if (unitsDelta <= 0) return;
+    int pagesEq;
+    int mins;
+    switch (book.format) {
+      case BookFormat.audiobook:
+        mins = unitsDelta;
+        pagesEq = (unitsDelta * 0.6).round();
+        break;
+      case BookFormat.comic:
+        pagesEq = unitsDelta * 18;
+        mins = unitsDelta * 10;
+        break;
+      case BookFormat.physical:
+      case BookFormat.ebook:
+        pagesEq = unitsDelta;
+        mins = (unitsDelta * 1.4).round();
+        break;
+    }
+    _sessions = [
+      ReadingSession(
+        id: 's_${DateTime.now().millisecondsSinceEpoch}',
+        bookId: book.id,
+        date: DateTime.now(),
+        unitsDelta: unitsDelta,
+        pagesEquivalent: pagesEq.clamp(1, 5000),
+        minutesSpent: mins.clamp(1, 600),
+        format: book.format,
+      ),
+      ..._sessions,
+    ];
+    _saveSessions();
   }
 
   void setBookRating(String bookId, double? rating) {
@@ -356,7 +588,7 @@ class FolioStore extends ChangeNotifier {
     _books[idx] = rating == null
         ? _books[idx].copyWith(clearRating: true)
         : _books[idx].copyWith(userRating: rating);
-    _saveOverrides();
+    _saveBooks();
     notifyListeners();
   }
 
@@ -399,41 +631,28 @@ class FolioStore extends ChangeNotifier {
     final review = BookReview(
       id: 'r_${DateTime.now().millisecondsSinceEpoch}',
       bookId: bookId,
-      reviewerName: 'You',
-      reviewerHandle: '@you',
+      reviewerName: _profile.displayName,
+      reviewerHandle: _profile.handle,
       rating: rating,
       body: body.trim(),
       moodTags: moodTags,
       createdAt: DateTime.now(),
       containsSpoilers: containsSpoilers,
-      likes: 1,
+      likes: 0,
+      isLocalMine: true,
     );
     _reviews = [review, ..._reviews];
     setBookRating(bookId, rating);
-    _activity = [
-      FriendActivity(
-        id: 'a_${DateTime.now().millisecondsSinceEpoch}',
-        userName: 'You',
-        userInitials: 'ME',
-        avatarHex: 0xFF2B5243,
-        actionLabel: 'reviewed',
-        bookId: bookId,
-        timestampLabel: 'Just now',
-        rating: rating,
-        comment: body.trim(),
-        containsSpoilers: containsSpoilers,
-      ),
-      ..._activity,
-    ];
+    _saveReviews();
     notifyListeners();
   }
 
   void toggleLikeActivity(String activityId) {
-    final idx = _activity.indexWhere((a) => a.id == activityId);
+    final idx = _previewActivity.indexWhere((a) => a.id == activityId);
     if (idx == -1) return;
-    final a = _activity[idx];
+    final a = _previewActivity[idx];
     final nextLiked = !a.likedByMe;
-    _activity[idx] = a.copyWith(
+    _previewActivity[idx] = a.copyWith(
       likedByMe: nextLiked,
       likes: a.likes + (nextLiked ? 1 : -1),
     );
@@ -443,27 +662,48 @@ class FolioStore extends ChangeNotifier {
   void sendBuddyMessage(String buddyReadId, String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    final idx = _buddyReads.indexWhere((b) => b.id == buddyReadId);
+    final idx = _previewBuddyReads.indexWhere((b) => b.id == buddyReadId);
     if (idx == -1) return;
-    final br = _buddyReads[idx];
+    final br = _previewBuddyReads[idx];
     final msg = BuddyMessage(
       id: 'm_${DateTime.now().millisecondsSinceEpoch}',
-      authorName: 'You',
+      authorName: _profile.displayName,
       text: trimmed,
       milestonePercent: br.myProgressPercent,
-      timeLabel: 'Just now',
+      timeLabel: 'Just now (local preview)',
       isMe: true,
     );
-    _buddyReads[idx] = br.copyWith(messages: [...br.messages, msg]);
+    _previewBuddyReads[idx] = br.copyWith(messages: [...br.messages, msg]);
     notifyListeners();
   }
 
-  // Computed Stats helpers
+  Future<void> clearAllData() async {
+    _books = [];
+    _quotes = [];
+    _reviews = [];
+    _sessions = [];
+    _excludedWarnings = {};
+    _annualGoal = 12;
+    _showSocialPreview = false;
+    _revealedSpoilers.clear();
+    _previewActivity = SeedData.socialPreviewActivity();
+    _previewBuddyReads = SeedData.socialPreviewBuddyReads();
+    await _prefs?.remove(_kBooksKey);
+    await _prefs?.remove(_kQuotesKey);
+    await _prefs?.remove(_kReviewsKey);
+    await _prefs?.remove(_kSessionsKey);
+    await _prefs?.remove(_kExcludedWarningsKey);
+    await _prefs?.setInt(_kGoalKey, 12);
+    await _prefs?.setBool(_kSocialPreviewKey, false);
+    notifyListeners();
+  }
+
+  // Real computed stats (strictly 0 when empty!)
   Map<BookFormat, int> get formatBreakdown {
     final map = <BookFormat, int>{
       for (final f in BookFormat.values) f: 0,
     };
-    for (final b in libraryBooks) {
+    for (final b in _books) {
       map[b.format] = (map[b.format] ?? 0) + 1;
     }
     return map;
@@ -471,7 +711,7 @@ class FolioStore extends ChangeNotifier {
 
   Map<String, int> get moodBreakdown {
     final map = <String, int>{};
-    for (final b in libraryBooks) {
+    for (final b in _books) {
       for (final m in b.moods) {
         map[m] = (map[m] ?? 0) + 1;
       }
@@ -483,7 +723,7 @@ class FolioStore extends ChangeNotifier {
 
   Map<String, int> get genreBreakdown {
     final map = <String, int>{};
-    for (final b in libraryBooks) {
+    for (final b in _books) {
       for (final g in b.genres) {
         map[g] = (map[g] ?? 0) + 1;
       }
@@ -493,27 +733,13 @@ class FolioStore extends ChangeNotifier {
     return Map.fromEntries(sorted.take(5));
   }
 
-  int get totalPagesEquivalent {
-    int pages = 11420; // baseline for the 24 earlier finished books
-    for (final b in libraryBooks) {
-      if (b.format == BookFormat.audiobook) {
-        pages += (b.currentUnit * 0.6).round();
-      } else if (b.format == BookFormat.comic) {
-        pages += b.currentUnit * 18;
-      } else {
-        pages += b.currentUnit;
-      }
-    }
-    return pages;
-  }
+  int get totalPagesEquivalent =>
+      _sessions.fold<int>(0, (sum, s) => sum + s.pagesEquivalent);
 
   int get totalAudioHours {
-    int mins = 4800; // baseline earlier audio listening
-    for (final b in libraryBooks) {
-      if (b.format == BookFormat.audiobook) {
-        mins += b.currentUnit;
-      }
-    }
+    final mins = _sessions
+        .where((s) => s.format == BookFormat.audiobook)
+        .fold<int>(0, (sum, s) => sum + s.minutesSpent);
     return (mins / 60).round();
   }
 }

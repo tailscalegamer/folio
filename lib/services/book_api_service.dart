@@ -3,24 +3,28 @@ import 'package:http/http.dart' as http;
 
 import '../models/book.dart';
 
-/// Swappable interface for fetching book metadata from external catalogs
-/// (e.g., Open Library, Google Books, Hardcover, or a custom backend).
+/// Swappable interface for fetching book metadata & cover thumbnails from
+/// external catalogs (Open Library, Google Books, Hardcover, or custom API).
 abstract class BookMetadataService {
   String get providerName;
 
-  Future<List<Book>> searchBooks(String query, {int limit = 12});
+  String get coversProviderName;
+
+  Future<List<Book>> searchBooks(String query, {int limit = 16});
 
   Future<Book?> fetchByIsbn(String isbn);
 }
 
-/// Free, no-API-key implementation backed by Open Library.
-/// Gracefully returns empty/null on timeout or offline environments.
+/// Free, no-API-key implementation backed by Open Library + Open Library Covers API.
+/// Returns real cover thumbnail URLs (`cover_i` and ISBN fallbacks) and
+/// gracefully returns empty/null on timeout or offline environments.
 class OpenLibraryService implements BookMetadataService {
   OpenLibraryService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
   static const _baseUrl = 'https://openlibrary.org';
-  static const _timeout = Duration(seconds: 7);
+  static const _coversBaseUrl = 'https://covers.openlibrary.org';
+  static const _timeout = Duration(seconds: 9);
 
   static const _palettes = [
     (0xFF2B5243, 0xFFE5C896),
@@ -35,7 +39,21 @@ class OpenLibraryService implements BookMetadataService {
   String get providerName => 'Open Library';
 
   @override
-  Future<List<Book>> searchBooks(String query, {int limit = 12}) async {
+  String get coversProviderName => 'Open Library Covers API';
+
+  static String? coverUrlFromId(int? coverId, {String size = 'M'}) {
+    if (coverId == null || coverId <= 0) return null;
+    return '$_coversBaseUrl/b/id/$coverId-$size.jpg';
+  }
+
+  static String? coverUrlFromIsbn(String isbn, {String size = 'M'}) {
+    final cleaned = isbn.replaceAll(RegExp(r'[^0-9Xx]'), '');
+    if (cleaned.length < 10) return null;
+    return '$_coversBaseUrl/b/isbn/$cleaned-$size.jpg?default=false';
+  }
+
+  @override
+  Future<List<Book>> searchBooks(String query, {int limit = 16}) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
 
@@ -44,7 +62,8 @@ class OpenLibraryService implements BookMetadataService {
         queryParameters: {
           'q': trimmed,
           'limit': '$limit',
-          'fields': 'key,title,author_name,first_publish_year,isbn,number_of_pages_median,subject,ratings_average,ratings_count',
+          'fields':
+              'key,title,author_name,first_publish_year,isbn,cover_i,number_of_pages_median,subject,ratings_average,ratings_count,first_sentence',
         },
       );
       final resp = await _client.get(uri).timeout(_timeout);
@@ -65,17 +84,30 @@ class OpenLibraryService implements BookMetadataService {
         final isbns = (doc['isbn'] as List<dynamic>? ?? const [])
             .map((e) => e.toString())
             .toList();
+        final primaryIsbn = isbns.isNotEmpty ? isbns.first : '';
+        final coverId = (doc['cover_i'] as num?)?.toInt();
+        final coverUrl =
+            coverUrlFromId(coverId, size: 'M') ?? coverUrlFromIsbn(primaryIsbn);
+
         final subjects = (doc['subject'] as List<dynamic>? ?? const [])
             .map((e) => e.toString())
-            .where((s) => s.length <= 22)
+            .where((s) => s.length <= 24)
             .take(3)
             .toList();
 
+        final firstSentenceRaw = doc['first_sentence'];
+        String synopsis = 'Fetched live from Open Library.';
+        if (firstSentenceRaw is List && firstSentenceRaw.isNotEmpty) {
+          synopsis = firstSentenceRaw.first.toString();
+        } else if (firstSentenceRaw is String && firstSentenceRaw.isNotEmpty) {
+          synopsis = firstSentenceRaw;
+        }
+
         final rawKey = (doc['key'] as String? ?? 'ol_$i').replaceAll('/', '_');
         final palette = _palettes[title.hashCode.abs() % _palettes.length];
-        final pages = (doc['number_of_pages_median'] as num?)?.toInt() ?? 300;
-        final year = (doc['first_publish_year'] as num?)?.toInt() ?? 2020;
-        final avgRating = (doc['ratings_average'] as num?)?.toDouble() ?? 4.0;
+        final pages = (doc['number_of_pages_median'] as num?)?.toInt() ?? 0;
+        final year = (doc['first_publish_year'] as num?)?.toInt() ?? 0;
+        final avgRating = (doc['ratings_average'] as num?)?.toDouble() ?? 0.0;
         final count = (doc['ratings_count'] as num?)?.toInt() ?? 0;
 
         results.add(
@@ -83,26 +115,30 @@ class OpenLibraryService implements BookMetadataService {
             id: 'ol$rawKey',
             title: title,
             author: authors.isEmpty ? 'Unknown Author' : authors.first,
-            isbn: isbns.isNotEmpty ? isbns.first : 'N/A',
+            isbn: primaryIsbn,
             format: BookFormat.physical,
             shelf: ShelfStatus.tbr,
-            totalUnits: pages.clamp(1, 2500),
+            totalUnits: pages > 0 ? pages.clamp(1, 3000) : 250,
             currentUnit: 0,
             genres: subjects.isEmpty ? const ['General'] : subjects,
-            moods: const ['Reflective'],
+            moods: const [],
             tropes: const [],
             contentWarnings: const [],
             pace: pages > 450
                 ? ReadingPace.slow
-                : (pages < 240 ? ReadingPace.fast : ReadingPace.medium),
-            publicationYear: year,
-            synopsis: 'Fetched live from Open Library.',
+                : (pages > 0 && pages < 240
+                    ? ReadingPace.fast
+                    : ReadingPace.medium),
+            publicationYear: year > 0 ? year : DateTime.now().year,
+            synopsis: synopsis,
             coverPrimaryHex: palette.$1,
             coverAccentHex: palette.$2,
-            coverMotif: CoverMotif.values[title.hashCode.abs() % CoverMotif.values.length],
-            communityRating: avgRating.clamp(1.0, 5.0),
+            coverMotif:
+                CoverMotif.values[title.hashCode.abs() % CoverMotif.values.length],
+            coverUrl: coverUrl,
+            communityRating: avgRating > 0 ? avgRating.clamp(1.0, 5.0) : 0.0,
             ratingsCount: count,
-            recommendedBecause: 'Open Library result',
+            recommendedBecause: 'Open Library',
             inLibrary: false,
           ),
         );
@@ -135,19 +171,46 @@ class OpenLibraryService implements BookMetadataService {
       if (entry == null) return null;
 
       final title = (entry['title'] as String?)?.trim() ?? 'Untitled';
+      final subtitle = (entry['subtitle'] as String?)?.trim() ?? '';
       final authors = (entry['authors'] as List<dynamic>? ?? const [])
           .map((a) => (a as Map<String, dynamic>)['name']?.toString() ?? '')
           .where((n) => n.isNotEmpty)
           .toList();
       final subjects = (entry['subjects'] as List<dynamic>? ?? const [])
           .map((s) => (s as Map<String, dynamic>)['name']?.toString() ?? '')
-          .where((n) => n.isNotEmpty && n.length <= 22)
+          .where((n) => n.isNotEmpty && n.length <= 24)
           .take(3)
           .toList();
-      final pages = (entry['number_of_pages'] as num?)?.toInt() ?? 300;
+
+      String? coverUrl;
+      final coverMap = entry['cover'] as Map<String, dynamic>?;
+      if (coverMap != null) {
+        coverUrl = (coverMap['medium'] as String?) ??
+            (coverMap['large'] as String?) ??
+            (coverMap['small'] as String?);
+      }
+      coverUrl ??= coverUrlFromIsbn(cleaned);
+
+      String synopsis = subtitle.isNotEmpty
+          ? subtitle
+          : 'Matched by ISBN $cleaned from Open Library.';
+      final notes = entry['notes']?.toString();
+      if (notes != null && notes.isNotEmpty) {
+        synopsis = notes;
+      } else {
+        final excerpts = entry['excerpts'] as List<dynamic>?;
+        if (excerpts != null && excerpts.isNotEmpty) {
+          final first = excerpts.first as Map<String, dynamic>?;
+          final text = first?['text']?.toString();
+          if (text != null && text.isNotEmpty) synopsis = text;
+        }
+      }
+
+      final pages = (entry['number_of_pages'] as num?)?.toInt() ?? 0;
       final pubDate = entry['publish_date']?.toString() ?? '';
       final yearMatch = RegExp(r'\b(1[89]\d{2}|20\d{2})\b').firstMatch(pubDate);
-      final year = int.tryParse(yearMatch?.group(0) ?? '') ?? DateTime.now().year;
+      final year =
+          int.tryParse(yearMatch?.group(0) ?? '') ?? DateTime.now().year;
       final palette = _palettes[title.hashCode.abs() % _palettes.length];
 
       return Book(
@@ -157,21 +220,23 @@ class OpenLibraryService implements BookMetadataService {
         isbn: cleaned,
         format: BookFormat.physical,
         shelf: ShelfStatus.tbr,
-        totalUnits: pages.clamp(1, 2500),
+        totalUnits: pages > 0 ? pages.clamp(1, 3000) : 250,
         currentUnit: 0,
         genres: subjects.isEmpty ? const ['General'] : subjects,
-        moods: const ['Reflective'],
+        moods: const [],
         tropes: const [],
         contentWarnings: const [],
         pace: ReadingPace.medium,
         publicationYear: year,
-        synopsis: 'Matched by ISBN from Open Library.',
+        synopsis: synopsis,
         coverPrimaryHex: palette.$1,
         coverAccentHex: palette.$2,
-        coverMotif: CoverMotif.values[title.hashCode.abs() % CoverMotif.values.length],
-        communityRating: 4.1,
+        coverMotif:
+            CoverMotif.values[title.hashCode.abs() % CoverMotif.values.length],
+        coverUrl: coverUrl,
+        communityRating: 0.0,
         ratingsCount: 0,
-        recommendedBecause: 'Matched via ISBN',
+        recommendedBecause: 'ISBN lookup',
         inLibrary: false,
       );
     } catch (_) {

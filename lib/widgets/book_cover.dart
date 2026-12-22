@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book.dart';
 import '../theme/folio_theme.dart';
 
+/// Displays the book's real cover thumbnail from [book.coverUrl] when
+/// available, with a smooth loading state and clean typographic fallback for
+/// manual/user-created books or offline mode.
 class BookCover extends StatelessWidget {
   const BookCover({
     super.key,
@@ -23,28 +26,20 @@ class BookCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = Color(book.coverPrimaryHex);
-    final accent = Color(book.coverAccentHex);
     final compact = width < 82;
+    final hasUrl = book.coverUrl != null && book.coverUrl!.trim().isNotEmpty;
 
     return Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(primary, Colors.white, 0.08)!,
-            primary,
-            Color.lerp(primary, Colors.black, 0.25)!,
-          ],
-        ),
+        color: primary,
         boxShadow: [
           BoxShadow(
-            color: primary.withValues(alpha: 0.28),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
+            color: primary.withValues(alpha: 0.24),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -53,81 +48,61 @@ class BookCover extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Subtle book spine crease
+            if (hasUrl)
+              Image.network(
+                book.coverUrl!,
+                fit: BoxFit.cover,
+                frameBuilder: (context, child, frame, wasSync) {
+                  if (wasSync) return child;
+                  return AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    child: child,
+                  );
+                },
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _FallbackCover(book: book, compact: compact, borderRadius: borderRadius),
+                      Container(color: Colors.black.withValues(alpha: 0.1)),
+                    ],
+                  );
+                },
+                errorBuilder: (_, _, _) => _FallbackCover(
+                  book: book,
+                  compact: compact,
+                  borderRadius: borderRadius,
+                ),
+              )
+            else
+              _FallbackCover(
+                book: book,
+                compact: compact,
+                borderRadius: borderRadius,
+              ),
+
+            // Subtle spine sheen over both network & fallback covers
             Positioned(
               left: 0,
               top: 0,
               bottom: 0,
-              width: width * 0.11,
+              width: width * 0.09,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      Colors.black.withValues(alpha: 0.28),
-                      Colors.white.withValues(alpha: 0.08),
+                      Colors.black.withValues(alpha: 0.24),
+                      Colors.white.withValues(alpha: 0.06),
                       Colors.transparent,
                     ],
                   ),
                 ),
               ),
             ),
-            // Artistic motif
-            CustomPaint(
-              painter: _CoverMotifPainter(motif: book.coverMotif, accent: accent),
-            ),
-            // Embossed inner frame
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.all(compact ? 5 : 8),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular((borderRadius - 3).clamp(2, 12)),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.38),
-                      width: 0.8,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // Title & Author
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                compact ? 9 : 13,
-                compact ? 9 : 14,
-                compact ? 7 : 10,
-                compact ? 8 : 12,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    book.title,
-                    maxLines: compact ? 3 : 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: FolioTheme.editorialSerif.copyWith(
-                      color: const Color(0xFFFFF8EC),
-                      fontSize: compact ? 9.5 : (width > 125 ? 15.5 : 11.8),
-                      fontWeight: FontWeight.w700,
-                      height: 1.12,
-                    ),
-                  ),
-                  Text(
-                    book.author.toUpperCase(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: accent.withValues(alpha: 0.92),
-                      fontSize: compact ? 6.5 : (width > 125 ? 8.5 : 7.2),
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+
             if (showFormatBadge && !compact)
               Positioned(
                 right: 6,
@@ -135,7 +110,7 @@ class BookCover extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
+                    color: Colors.black.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Icon(
@@ -152,6 +127,95 @@ class BookCover extends StatelessWidget {
   }
 }
 
+class _FallbackCover extends StatelessWidget {
+  const _FallbackCover({
+    required this.book,
+    required this.compact,
+    required this.borderRadius,
+  });
+
+  final Book book;
+  final bool compact;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Color(book.coverPrimaryHex);
+    final accent = Color(book.coverAccentHex);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(primary, Colors.white, 0.08)!,
+            primary,
+            Color.lerp(primary, Colors.black, 0.26)!,
+          ],
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: _CoverMotifPainter(motif: book.coverMotif, accent: accent),
+          ),
+          Padding(
+            padding: EdgeInsets.all(compact ? 5 : 8),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular((borderRadius - 3).clamp(2, 12)),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.35),
+                  width: 0.8,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              compact ? 8 : 12,
+              compact ? 8 : 13,
+              compact ? 6 : 10,
+              compact ? 7 : 11,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  book.title,
+                  maxLines: compact ? 3 : 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: FolioTheme.editorialSerif.copyWith(
+                    color: const Color(0xFFFFF8EC),
+                    fontSize: compact ? 9.5 : 12.2,
+                    fontWeight: FontWeight.w700,
+                    height: 1.12,
+                  ),
+                ),
+                Text(
+                  book.author.toUpperCase(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: accent.withValues(alpha: 0.92),
+                    fontSize: compact ? 6.5 : 7.4,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    height: 1.15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CoverMotifPainter extends CustomPainter {
   _CoverMotifPainter({required this.motif, required this.accent});
 
@@ -161,11 +225,11 @@ class _CoverMotifPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = accent.withValues(alpha: 0.22)
+      ..color = accent.withValues(alpha: 0.2)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     final fill = Paint()
-      ..color = accent.withValues(alpha: 0.14)
+      ..color = accent.withValues(alpha: 0.13)
       ..style = PaintingStyle.fill;
 
     switch (motif) {
@@ -181,10 +245,7 @@ class _CoverMotifPainter extends CustomPainter {
           paint,
         );
         canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            rect.deflate(6),
-            Radius.circular(size.width * 0.22),
-          ),
+          RRect.fromRectAndRadius(rect.deflate(6), Radius.circular(size.width * 0.22)),
           fill,
         );
         break;
@@ -192,11 +253,13 @@ class _CoverMotifPainter extends CustomPainter {
         final center = Offset(size.width * 0.72, size.height * 0.65);
         for (int i = 0; i < 6; i++) {
           final angle = i * math.pi / 3;
-          final dx = math.cos(angle) * size.width * 0.22;
-          final dy = math.sin(angle) * size.width * 0.22;
           canvas.drawOval(
             Rect.fromCenter(
-              center: center + Offset(dx, dy),
+              center: center +
+                  Offset(
+                    math.cos(angle) * size.width * 0.22,
+                    math.sin(angle) * size.width * 0.22,
+                  ),
               width: size.width * 0.24,
               height: size.width * 0.11,
             ),
@@ -208,7 +271,6 @@ class _CoverMotifPainter extends CustomPainter {
         final c = Offset(size.width * 0.65, size.height * 0.62);
         canvas.drawCircle(c, size.width * 0.36, paint);
         canvas.drawCircle(c, size.width * 0.22, paint);
-        canvas.drawCircle(c + Offset(-size.width * 0.26, -size.width * 0.1), 3.5, fill);
         canvas.drawCircle(c, size.width * 0.1, fill);
         break;
       case CoverMotif.wave:
@@ -236,7 +298,11 @@ class _CoverMotifPainter extends CustomPainter {
         final c = Offset(size.width * 0.58, size.height * 0.64);
         canvas.drawCircle(c, size.width * 0.30, fill);
         canvas.drawCircle(c, size.width * 0.18, paint);
-        canvas.drawCircle(c, size.width * 0.06, Paint()..color = accent.withValues(alpha: 0.45));
+        canvas.drawCircle(
+          c,
+          size.width * 0.06,
+          Paint()..color = accent.withValues(alpha: 0.45),
+        );
         break;
     }
   }
