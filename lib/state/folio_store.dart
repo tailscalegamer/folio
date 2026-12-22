@@ -4,7 +4,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/seed_data.dart';
 import '../models/book.dart';
+import '../services/backup_file_service.dart';
 import '../services/book_api_service.dart';
+
+class BackupImportResult {
+  const BackupImportResult({
+    required this.success,
+    required this.message,
+    this.booksCount = 0,
+    this.quotesCount = 0,
+    this.sessionsCount = 0,
+  });
+
+  final bool success;
+  final String message;
+  final int booksCount;
+  final int quotesCount;
+  final int sessionsCount;
+}
 
 class FolioStore extends ChangeNotifier {
   FolioStore({
@@ -26,6 +43,8 @@ class FolioStore extends ChangeNotifier {
   static const _kSessionsKey = 'folio_sessions_v2';
   static const _kExcludedWarningsKey = 'folio_excluded_warnings_v2';
   static const _kSocialPreviewKey = 'folio_social_preview_v2';
+  static const _kBackupSnapshotKey = 'folio_backup_snapshot_v2';
+  static const _kLastBackupAtKey = 'folio_last_backup_at_v2';
 
   SharedPreferences? _prefs;
   bool _loaded = false;
@@ -46,12 +65,18 @@ class FolioStore extends ChangeNotifier {
   bool _showSocialPreview = false;
   Set<String> _excludedWarnings = {};
   final Set<String> _revealedSpoilers = {};
+  DateTime? _lastBackupAt;
+  String? _lastBackupPath;
 
   bool get loaded => _loaded;
   UserProfile get profile => _profile;
   bool get darkMode => _darkMode;
   int get annualGoal => _annualGoal;
   bool get showSocialPreview => _showSocialPreview;
+  DateTime? get lastBackupAt => _lastBackupAt;
+  String? get lastBackupPath => _lastBackupPath;
+  bool get hasBackupSnapshot =>
+      (_prefs?.getString(_kBackupSnapshotKey)?.isNotEmpty ?? false);
 
   List<Book> get libraryBooks => List.unmodifiable(_books);
   List<Book> get allBooks => List.unmodifiable(_books);
@@ -233,6 +258,12 @@ class FolioStore extends ChangeNotifier {
             .map((e) => ReadingSession.fromJson(e as Map<String, dynamic>))
             .toList();
       }
+
+      final lastBackupStr = prefs.getString(_kLastBackupAtKey);
+      if (lastBackupStr != null) {
+        _lastBackupAt = DateTime.tryParse(lastBackupStr);
+      }
+      _lastBackupPath = await BackupFileService.backupFilePath();
     } catch (_) {
       // Keep clean empty in-memory state if local storage isn't available.
     } finally {
@@ -241,36 +272,201 @@ class FolioStore extends ChangeNotifier {
     }
   }
 
-  void _saveBooks() {
+  /// Builds a reusable, versioned, pretty-printed JSON backup of all user data.
+  String exportBackupJson() {
+    final payload = {
+      'app': 'folio',
+      'schemaVersion': 2,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'settings': {
+        'darkMode': _darkMode,
+        'annualGoal': _annualGoal,
+        'excludedWarnings': _excludedWarnings.toList(),
+      },
+      'profile': _profile.toJson(),
+      'books': _books.map((b) => b.toJson()).toList(),
+      'quotes': _quotes.map((q) => q.toJson()).toList(),
+      'reviews': _reviews.map((r) => r.toJson()).toList(),
+      'sessions': _sessions.map((s) => s.toJson()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  void _updateAutoSnapshot() {
+    final json = exportBackupJson();
+    final now = DateTime.now();
+    _lastBackupAt = now;
+    _prefs?.setString(_kBackupSnapshotKey, json);
+    _prefs?.setString(_kLastBackupAtKey, now.toIso8601String());
+    BackupFileService.saveBackupJson(json).then((path) {
+      if (path != null) {
+        _lastBackupPath = path;
+      }
+    });
+  }
+
+  /// Manually flushes a fresh reusable `folio_backup.json` file and snapshot.
+  Future<String?> saveBackupToLocalFile() async {
+    final json = exportBackupJson();
+    final now = DateTime.now();
+    _lastBackupAt = now;
+    await _prefs?.setString(_kBackupSnapshotKey, json);
+    await _prefs?.setString(_kLastBackupAtKey, now.toIso8601String());
+    final path = await BackupFileService.saveBackupJson(json);
+    if (path != null) _lastBackupPath = path;
+    notifyListeners();
+    return path;
+  }
+
+  /// Restores from `folio_backup.json` on disk, falling back to the saved
+  /// in-app JSON safety snapshot if the file isn't present.
+  Future<BackupImportResult> restoreFromLocalBackup({bool merge = false}) async {
+    final fromFile = await BackupFileService.readBackupJson();
+    final raw = (fromFile != null && fromFile.trim().isNotEmpty)
+        ? fromFile
+        : _prefs?.getString(_kBackupSnapshotKey);
+    if (raw == null || raw.trim().isEmpty) {
+      return const BackupImportResult(
+        success: false,
+        message: 'No local JSON backup found yet.',
+      );
+    }
+    return importBackupJson(raw, merge: merge);
+  }
+
+  /// Validates and restores (or merges) a reusable Folio JSON backup string.
+  Future<BackupImportResult> importBackupJson(
+    String rawJson, {
+    bool merge = false,
+  }) async {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) {
+        return const BackupImportResult(
+          success: false,
+          message: 'Backup must be a JSON object.',
+        );
+      }
+
+      final incomingBooks = (decoded['books'] as List? ?? const [])
+          .map((e) => Book.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final incomingQuotes = (decoded['quotes'] as List? ?? const [])
+          .map((e) => QuoteNote.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final incomingReviews = (decoded['reviews'] as List? ?? const [])
+          .map((e) => BookReview.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final incomingSessions = (decoded['sessions'] as List? ?? const [])
+          .map((e) => ReadingSession.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      if (merge) {
+        final bookMap = {for (final b in _books) b.id: b};
+        for (final b in incomingBooks) {
+          bookMap[b.id] = b;
+        }
+        _books = bookMap.values.toList();
+
+        final quoteMap = {for (final q in _quotes) q.id: q};
+        for (final q in incomingQuotes) {
+          quoteMap[q.id] = q;
+        }
+        _quotes = quoteMap.values.toList();
+
+        final reviewMap = {for (final r in _reviews) r.id: r};
+        for (final r in incomingReviews) {
+          reviewMap[r.id] = r;
+        }
+        _reviews = reviewMap.values.toList();
+
+        final sessionMap = {for (final s in _sessions) s.id: s};
+        for (final s in incomingSessions) {
+          sessionMap[s.id] = s;
+        }
+        _sessions = sessionMap.values.toList();
+      } else {
+        _books = incomingBooks;
+        _quotes = incomingQuotes;
+        _reviews = incomingReviews;
+        _sessions = incomingSessions;
+
+        if (decoded['profile'] is Map<String, dynamic>) {
+          _profile =
+              UserProfile.fromJson(decoded['profile'] as Map<String, dynamic>);
+        }
+        if (decoded['settings'] is Map<String, dynamic>) {
+          final settings = decoded['settings'] as Map<String, dynamic>;
+          _darkMode = (settings['darkMode'] as bool?) ?? _darkMode;
+          _annualGoal =
+              ((settings['annualGoal'] as int?) ?? _annualGoal).clamp(1, 365);
+          _excludedWarnings =
+              List<String>.from(settings['excludedWarnings'] as List? ?? const [])
+                  .toSet();
+        }
+      }
+
+      _saveBooks(updateSnapshot: false);
+      _saveQuotes(updateSnapshot: false);
+      _saveReviews(updateSnapshot: false);
+      _saveSessions(updateSnapshot: false);
+      _saveProfile(updateSnapshot: false);
+      _prefs?.setBool(_kDarkModeKey, _darkMode);
+      _prefs?.setInt(_kGoalKey, _annualGoal);
+      _prefs?.setStringList(_kExcludedWarningsKey, _excludedWarnings.toList());
+      await saveBackupToLocalFile();
+
+      return BackupImportResult(
+        success: true,
+        message:
+            '${merge ? 'Merged' : 'Restored'} ${incomingBooks.length} books, ${incomingQuotes.length} quotes, and ${incomingSessions.length} sessions.',
+        booksCount: incomingBooks.length,
+        quotesCount: incomingQuotes.length,
+        sessionsCount: incomingSessions.length,
+      );
+    } catch (e) {
+      return BackupImportResult(
+        success: false,
+        message: 'Could not parse backup JSON: $e',
+      );
+    }
+  }
+
+  void _saveBooks({bool updateSnapshot = true}) {
     _prefs?.setString(
       _kBooksKey,
       jsonEncode(_books.map((b) => b.toJson()).toList()),
     );
+    if (updateSnapshot) _updateAutoSnapshot();
   }
 
-  void _saveQuotes() {
+  void _saveQuotes({bool updateSnapshot = true}) {
     _prefs?.setString(
       _kQuotesKey,
       jsonEncode(_quotes.map((q) => q.toJson()).toList()),
     );
+    if (updateSnapshot) _updateAutoSnapshot();
   }
 
-  void _saveReviews() {
+  void _saveReviews({bool updateSnapshot = true}) {
     _prefs?.setString(
       _kReviewsKey,
       jsonEncode(_reviews.map((r) => r.toJson()).toList()),
     );
+    if (updateSnapshot) _updateAutoSnapshot();
   }
 
-  void _saveSessions() {
+  void _saveSessions({bool updateSnapshot = true}) {
     _prefs?.setString(
       _kSessionsKey,
       jsonEncode(_sessions.map((s) => s.toJson()).toList()),
     );
+    if (updateSnapshot) _updateAutoSnapshot();
   }
 
-  void _saveProfile() {
+  void _saveProfile({bool updateSnapshot = true}) {
     _prefs?.setString(_kProfileKey, jsonEncode(_profile.toJson()));
+    if (updateSnapshot) _updateAutoSnapshot();
   }
 
   void updateProfile(UserProfile next) {
@@ -350,25 +546,67 @@ class FolioStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds an existing catalog/API book into the user's persisted library.
-  void addToLibrary(String bookId, {ShelfStatus shelf = ShelfStatus.tbr}) {
+  /// Adds an existing catalog/API book into the user's persisted library,
+  /// letting the user override format, total units, shelf, and audio speed.
+  void addToLibrary(
+    String bookId, {
+    ShelfStatus shelf = ShelfStatus.tbr,
+    BookFormat? format,
+    int? totalUnits,
+    double? audioSpeed,
+  }) {
     final libIdx = _books.indexWhere((b) => b.id == bookId);
     if (libIdx != -1) {
+      final existing = _books[libIdx];
+      final nextFormat = format ?? existing.format;
+      final nextTotal = (totalUnits ?? existing.totalUnits).clamp(1, 10000);
+      _books[libIdx] = existing.copyWith(
+        format: nextFormat,
+        totalUnits: nextTotal,
+        audioSpeed: audioSpeed ?? existing.audioSpeed,
+      );
       moveShelf(bookId, shelf);
       return;
     }
     final cacheIdx = _catalogCache.indexWhere((b) => b.id == bookId);
     if (cacheIdx == -1) return;
     final src = _catalogCache[cacheIdx];
+    final nextTotal = (totalUnits ?? src.totalUnits).clamp(1, 10000);
     final added = src.copyWith(
       inLibrary: true,
+      format: format ?? src.format,
+      totalUnits: nextTotal,
+      audioSpeed: audioSpeed ?? src.audioSpeed,
       shelf: shelf,
-      currentUnit: shelf == ShelfStatus.finished ? src.totalUnits : 0,
+      currentUnit: shelf == ShelfStatus.finished ? nextTotal : 0,
       finishedDate: shelf == ShelfStatus.finished ? DateTime.now() : null,
     );
     _books = [added, ..._books];
+    if (shelf == ShelfStatus.finished) {
+      _recordSession(added, added.totalUnits);
+    }
     _saveBooks();
     notifyListeners();
+  }
+
+  /// Persists edits to any book property (title, author, format, length, cover,
+  /// synopsis, genres, moods, tropes, content warnings, pace, custom lists).
+  void updateBook(Book updated) {
+    final libIdx = _books.indexWhere((b) => b.id == updated.id);
+    if (libIdx != -1) {
+      final normalized = updated.copyWith(
+        currentUnit: updated.currentUnit.clamp(0, updated.totalUnits),
+      );
+      _books[libIdx] = normalized;
+      _saveBooks();
+      notifyListeners();
+      return;
+    }
+    final cacheIdx = _catalogCache.indexWhere((b) => b.id == updated.id);
+    if (cacheIdx != -1) {
+      _catalogCache[cacheIdx] = updated;
+      notifyListeners();
+    }
   }
 
   void removeFromLibrary(String bookId) {

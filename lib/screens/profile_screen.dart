@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/seed_data.dart';
@@ -152,6 +153,70 @@ class ProfileScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 22),
+          Text('Local JSON Backup', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.save_alt_rounded, color: c.forest),
+                  title: const Text('Save Local Backup (.json)'),
+                  subtitle: Text(
+                    store.lastBackupAt != null
+                        ? 'Auto-saved ${store.lastBackupAt!.toLocal().toString().substring(0, 16)} · reusable JSON'
+                        : 'Saves folio_backup.json on this device',
+                  ),
+                  onTap: () async {
+                    final path = await store.saveBackupToLocalFile();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            path != null
+                                ? 'Saved backup to $path'
+                                : 'Saved JSON snapshot inside app storage.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.code_rounded, color: c.slate),
+                  title: const Text('Export / Copy JSON Backup'),
+                  subtitle: const Text('View or copy pretty JSON to save anywhere'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showExportJsonSheet(context, store),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.restore_rounded, color: c.terracotta),
+                  title: const Text('Restore Last Local Backup'),
+                  subtitle: const Text('Loads folio_backup.json or safety snapshot'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final res = await store.restoreFromLocalBackup(merge: false);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.upload_file_rounded, color: c.gold),
+                  title: const Text('Import / Reuse JSON Backup'),
+                  subtitle: const Text('Paste a saved JSON backup (Replace or Merge)'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showImportJsonSheet(context, store),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 22),
           Text('APIs & Data', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
           Card(
@@ -188,7 +253,7 @@ class ProfileScreen extends StatelessWidget {
                     'Clear All Local Data',
                     style: TextStyle(color: Color(0xFFB33A3A), fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text('Removes all saved books, sessions, quotes & reviews'),
+                  subtitle: const Text('Removes active data (last JSON backup stays restorable)'),
                   onTap: () => _confirmClear(context, store),
                 ),
               ],
@@ -383,10 +448,231 @@ class ProfileScreen extends StatelessWidget {
       await store.clearAllData();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('All local library data cleared.')),
+          const SnackBar(
+            content: Text(
+              'Active data cleared. Tap "Restore Last Local Backup" anytime to undo.',
+            ),
+          ),
         );
       }
     }
+  }
+
+  Future<void> _showExportJsonSheet(
+    BuildContext context,
+    FolioStore store,
+  ) async {
+    final jsonText = store.exportBackupJson();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final c = ctx.folio;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.68,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Reusable JSON Backup',
+                  style: Theme.of(ctx).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Save this JSON to Files, Notes, or Drive. Import it anytime in Folio to restore or merge your library.',
+                  style: Theme.of(ctx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: c.surfaceMuted,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: c.divider),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        jsonText,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          color: c.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: c.forest),
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        label: const Text('Copy JSON'),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: jsonText));
+                          if (ctx.mounted) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(
+                                content: Text('Copied JSON backup to clipboard!'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.save_alt_rounded, size: 17),
+                      label: const Text('Save File'),
+                      onPressed: () async {
+                        final path = await store.saveBackupToLocalFile();
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                path != null
+                                    ? 'Saved $path'
+                                    : 'Saved snapshot in app storage.',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showImportJsonSheet(
+    BuildContext context,
+    FolioStore store,
+  ) async {
+    final jsonCtrl = TextEditingController();
+    bool merge = false;
+    String? error;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final c = ctx.folio;
+        return StatefulBuilder(
+          builder: (ctx, setModal) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Import JSON Backup',
+                    style: Theme.of(ctx).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Paste a previously exported Folio JSON backup to restore or merge your books, quotes, reviews, and sessions.',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ActionChip(
+                      avatar: const Icon(Icons.content_paste_rounded, size: 15),
+                      label: const Text('Paste from clipboard'),
+                      onPressed: () async {
+                        final data = await Clipboard.getData(Clipboard.kTextPlain);
+                        if (data?.text != null) {
+                          setModal(() {
+                            jsonCtrl.text = data!.text!;
+                            error = null;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: jsonCtrl,
+                    maxLines: 6,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    decoration: const InputDecoration(
+                      labelText: 'Backup JSON',
+                      hintText: '{ "app": "folio", "schemaVersion": 2, ... }',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: merge,
+                    activeThumbColor: c.forest,
+                    title: const Text('Merge with existing library'),
+                    subtitle: Text(
+                      merge
+                          ? 'Keeps current items and updates matching IDs'
+                          : 'Replaces current library with backup contents',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (v) => setModal(() => merge = v),
+                  ),
+                  if (error != null) ...[
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        color: Color(0xFFB33A3A),
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: c.forest),
+                      onPressed: () async {
+                        final res = await store.importBackupJson(
+                          jsonCtrl.text,
+                          merge: merge,
+                        );
+                        if (!res.success) {
+                          setModal(() => error = res.message);
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.message)),
+                          );
+                        }
+                      },
+                      child: Text(merge ? 'Merge Backup' : 'Restore Backup'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    jsonCtrl.dispose();
   }
 }
 

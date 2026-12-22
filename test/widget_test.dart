@@ -62,17 +62,38 @@ void main() {
     expect(store.totalPagesEquivalent, 0);
     expect(store.totalAudioHours, 0);
 
-    // Fetch via swappable API and add to library
+    // Fetch via swappable API and add as Audiobook (custom format & length)
     final fetched = await store.lookupByIsbnOnline('9781234567890');
     expect(fetched, isNotNull);
     expect(fetched!.coverUrl, isNotNull);
-    store.addToLibrary(fetched.id, shelf: ShelfStatus.reading);
+    store.addToLibrary(
+      fetched.id,
+      shelf: ShelfStatus.reading,
+      format: BookFormat.audiobook,
+      totalUnits: 600,
+      audioSpeed: 1.5,
+    );
     expect(store.libraryBooks.length, 1);
+    expect(store.libraryBooks.first.format, BookFormat.audiobook);
+    expect(store.libraryBooks.first.totalUnits, 600);
+    expect(store.libraryBooks.first.audioSpeed, 1.5);
+
+    // Edit book properties freely
+    store.updateBook(
+      store.bookById(fetched.id)!.copyWith(
+        title: 'The Shadow of the Wind (Unabridged)',
+        genres: const ['Mystery', 'Historical Fiction'],
+        moods: const ['Atmospheric', 'Dark'],
+        customLists: const ['Favorites'],
+      ),
+    );
+    expect(store.bookById(fetched.id)!.title, contains('Unabridged'));
+    expect(store.bookById(fetched.id)!.customLists, contains('Favorites'));
 
     // Logging real progress drives streak + pages + monthly stats
-    store.updateProgress(fetched.id, currentUnit: 50);
+    store.updateProgress(fetched.id, currentUnit: 100);
     expect(store.streakDays, 1);
-    expect(store.totalPagesEquivalent, 50);
+    expect(store.totalPagesEquivalent, 60);
     expect(store.sessions.length, 1);
 
     // Manual fallback book works without any API
@@ -86,6 +107,19 @@ void main() {
     );
     expect(store.libraryBooks.length, 2);
     expect(store.finishedCountThisYear, 1);
+
+    // Export reusable JSON backup, wipe active data, and restore cleanly
+    final backupJson = store.exportBackupJson();
+    expect(backupJson, contains('"schemaVersion": 2'));
+    await store.clearAllData();
+    expect(store.libraryBooks, isEmpty);
+    expect(store.sessions, isEmpty);
+
+    final restore = await store.importBackupJson(backupJson, merge: false);
+    expect(restore.success, isTrue);
+    expect(store.libraryBooks.length, 2);
+    expect(store.finishedCountThisYear, 1);
+    expect(store.bookById(fetched.id)!.format, BookFormat.audiobook);
   });
 
   testWidgets('Onboarding, empty states, Profile, and honest Social screen render',

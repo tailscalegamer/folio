@@ -4,6 +4,7 @@ import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/book_options_sheet.dart';
 import '../widgets/quote_card_sheet.dart';
 import '../widgets/star_rating.dart';
 import '../widgets/update_progress_sheet.dart';
@@ -35,10 +36,17 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
     final quotes = store.quotesForBook(book.id);
     final reviews = store.reviewsForBook(book.id);
+    final inLibrary = store.libraryBooks.any((b) => b.id == book.id);
 
     return Scaffold(
       appBar: AppBar(
         actions: [
+          if (inLibrary)
+            IconButton(
+              tooltip: 'Edit book details',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => showEditBookSheet(context, book),
+            ),
           IconButton(
             tooltip: 'Add Quote or Note',
             icon: const Icon(Icons.format_quote_rounded),
@@ -49,7 +57,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             icon: const Icon(Icons.rate_review_outlined),
             onPressed: () => _showAddReviewSheet(context, book),
           ),
-          if (store.libraryBooks.any((b) => b.id == book.id))
+          if (inLibrary)
             IconButton(
               tooltip: 'Remove from library',
               icon: const Icon(Icons.delete_outline_rounded),
@@ -163,18 +171,22 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: ShelfStatus.values.map((s) {
-                      final active = book.inLibrary && book.shelf == s;
+                      final active = inLibrary && book.shelf == s;
                       return ChoiceChip(
                         avatar: Icon(s.icon, size: 15),
                         label: Text(s.shortLabel),
                         selected: active,
                         onSelected: (_) {
-                          store.moveShelf(book.id, s);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Moved "${book.title}" to ${s.label}.'),
-                            ),
-                          );
+                          if (!inLibrary) {
+                            showAddToLibrarySheet(context, book);
+                          } else {
+                            store.moveShelf(book.id, s);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Moved "${book.title}" to ${s.label}.'),
+                              ),
+                            );
+                          }
                         },
                       );
                     }).toList(),
@@ -223,9 +235,18 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          icon: const Icon(Icons.trending_up_rounded, size: 18),
-                          label: const Text('Update Progress'),
-                          onPressed: () => showUpdateProgressSheet(context, book),
+                          icon: Icon(
+                            inLibrary
+                                ? Icons.trending_up_rounded
+                                : Icons.bookmark_add_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            inLibrary ? 'Update Progress' : 'Add & Pick Format',
+                          ),
+                          onPressed: () => inLibrary
+                              ? showUpdateProgressSheet(context, book)
+                              : showAddToLibrarySheet(context, book),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -240,9 +261,14 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        icon: const Icon(Icons.format_quote_rounded, size: 18),
-                        label: const Text('Quote'),
-                        onPressed: () => _showAddQuoteDialog(context, book),
+                        icon: Icon(
+                          inLibrary ? Icons.edit_outlined : Icons.format_quote_rounded,
+                          size: 18,
+                        ),
+                        label: Text(inLibrary ? 'Edit' : 'Quote'),
+                        onPressed: () => inLibrary
+                            ? showEditBookSheet(context, book)
+                            : _showAddQuoteDialog(context, book),
                       ),
                     ],
                   ),

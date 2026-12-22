@@ -6,23 +6,36 @@ import '../models/book.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
+import 'book_options_sheet.dart';
 
 Future<void> showAddBookOrScanSheet(
   BuildContext context, {
   int initialTab = 0,
+  String? initialIsbn,
+  String? initialTitle,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _AddBookOrScanSheet(initialTab: initialTab),
+    builder: (_) => _AddBookOrScanSheet(
+      initialTab: initialTab,
+      initialIsbn: initialIsbn,
+      initialTitle: initialTitle,
+    ),
   );
 }
 
 class _AddBookOrScanSheet extends StatefulWidget {
-  const _AddBookOrScanSheet({required this.initialTab});
+  const _AddBookOrScanSheet({
+    required this.initialTab,
+    this.initialIsbn,
+    this.initialTitle,
+  });
 
   final int initialTab;
+  final String? initialIsbn;
+  final String? initialTitle;
 
   @override
   State<_AddBookOrScanSheet> createState() => _AddBookOrScanSheetState();
@@ -53,6 +66,12 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
   void initState() {
     super.initState();
     _tab = widget.initialTab;
+    if (widget.initialIsbn != null && widget.initialIsbn!.trim().isNotEmpty) {
+      _isbnController.text = widget.initialIsbn!.trim();
+    }
+    if (widget.initialTitle != null && widget.initialTitle!.trim().isNotEmpty) {
+      _titleController.text = widget.initialTitle!.trim();
+    }
     if (_supportsLiveCamera) {
       _scannerController = MobileScannerController(
         detectionSpeed: DetectionSpeed.noDuplicates,
@@ -303,45 +322,54 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
               color: c.surfaceMuted,
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Row(
+            child: Column(
               children: [
-                BookCover(book: _matchedBook!, width: 58, height: 86),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _matchedBook!.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
+                Row(
+                  children: [
+                    BookCover(book: _matchedBook!, width: 58, height: 86),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _matchedBook!.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            _matchedBook!.author,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${_matchedBook!.lengthSummary} · ${_matchedBook!.publicationYear}',
+                            style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                          ),
+                        ],
                       ),
-                      Text(
-                        _matchedBook!.author,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_matchedBook!.lengthSummary} · ${_matchedBook!.publicationYear}',
-                        style: TextStyle(fontSize: 11.5, color: c.inkMuted),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: c.forest),
+                      onPressed: () {
+                        final matched = _matchedBook!;
+                        Navigator.of(context).pop();
+                        showAddToLibrarySheet(context, matched);
+                      },
+                      child: const Text('Choose'),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: c.forest),
-                  onPressed: () {
-                    FolioScope.of(context).addToLibrary(_matchedBook!.id);
-                    Navigator.of(context).pop();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Added "${_matchedBook!.title}" to Want to Read.'),
-                      ),
-                    );
-                  },
-                  child: const Text('Add'),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _tab = 1),
+                    icon: const Icon(Icons.edit_note_rounded, size: 16),
+                    label: const Text('Not the right edition? Enter manually'),
+                  ),
                 ),
               ],
             ),

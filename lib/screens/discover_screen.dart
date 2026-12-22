@@ -6,6 +6,7 @@ import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import '../widgets/barcode_scanner_sheet.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/book_options_sheet.dart';
 import '../widgets/profile_avatar_button.dart';
 import '../widgets/star_rating.dart';
 import 'book_detail_screen.dart';
@@ -30,6 +31,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     super.dispose();
   }
 
+  bool _looksLikeIsbn(String input) {
+    final cleaned = input.replaceAll(RegExp(r'[^0-9Xx]'), '');
+    return RegExp(r'^\d{9}[\dXx]$|^\d{13}$').hasMatch(cleaned);
+  }
+
+  /// Tries ISBN lookup first when query is an ISBN, then title/author search.
   Future<void> _search(String query, {String? topicLabel}) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
@@ -39,15 +46,48 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _activeTopic = topicLabel;
       _statusMessage = null;
     });
-    final found = await store.searchOnline(trimmed);
+
+    final results = <Book>[];
+    String? message;
+
+    if (_looksLikeIsbn(trimmed)) {
+      final isbnMatch = await store.lookupByIsbnOnline(trimmed);
+      if (isbnMatch != null) {
+        results.add(isbnMatch);
+        message = 'ISBN match from ${store.metadataProviderName}';
+      } else {
+        // Fallback to title/query search before offering manual entry
+        final fallback = await store.searchOnline(trimmed);
+        results.addAll(fallback);
+        message = fallback.isEmpty
+            ? 'No ISBN or title match on ${store.metadataProviderName}. Try manual entry below.'
+            : '${fallback.length} results from ${store.metadataProviderName}';
+      }
+    } else {
+      final found = await store.searchOnline(trimmed);
+      results.addAll(found);
+      message = found.isEmpty
+          ? 'No match for "$trimmed" on ${store.metadataProviderName}. Try adding it manually below.'
+          : '${found.length} books from ${store.metadataProviderName}';
+    }
+
     if (!mounted) return;
     setState(() {
       _loading = false;
-      _results = found;
-      _statusMessage = found.isEmpty
-          ? 'No results from ${store.metadataProviderName} (check internet connection or try Manual Entry).'
-          : '${found.length} books from ${store.metadataProviderName}';
+      _results = results;
+      _statusMessage = message;
     });
+  }
+
+  void _openManualFallback() {
+    final raw = _searchCtrl.text.trim();
+    final isIsbn = _looksLikeIsbn(raw);
+    showAddBookOrScanSheet(
+      context,
+      initialTab: 1,
+      initialIsbn: isIsbn ? raw.replaceAll(RegExp(r'[^0-9Xx]'), '') : null,
+      initialTitle: !isIsbn && _activeTopic == null ? raw : null,
+    );
   }
 
   @override
@@ -74,7 +114,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         children: [
                           Text('Discover', style: Theme.of(context).textTheme.displaySmall),
                           Text(
-                            'Live search · ${store.metadataProviderName} + covers',
+                            'ISBN first → Title search → Manual fallback',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium,
@@ -102,9 +142,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     Expanded(
                       child: TextField(
                         controller: _searchCtrl,
+                        onChanged: (_) => setState(() {}),
                         onSubmitted: (v) => _search(v),
                         decoration: InputDecoration(
-                          hintText: 'Search title, author, or ISBN...',
+                          hintText: 'ISBN, title, or author...',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: _searchCtrl.text.isNotEmpty
                               ? IconButton(
@@ -201,22 +242,39 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       Text(
                         _statusMessage == null
                             ? 'Search real books & covers'
-                            : 'No matches found',
+                            : 'No matching edition found',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 8),
                       Text(
                         _statusMessage ??
-                            'Type a title, author, or ISBN above—or tap a topic chip—to fetch live results and cover thumbnails from Open Library.',
+                            'Search by ISBN first for exact editions, or by title/author on Open Library. If it still doesn’t match, add it manually below.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 18),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.edit_note_rounded, size: 18),
-                        label: const Text('Add Book Manually'),
-                        onPressed: () =>
-                            showAddBookOrScanSheet(context, initialTab: 1),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                            label: const Text('Scan ISBN'),
+                            onPressed: () =>
+                                showAddBookOrScanSheet(context, initialTab: 0),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: c.forest),
+                            icon: const Icon(Icons.edit_note_rounded, size: 18),
+                            label: Text(
+                              _searchCtrl.text.trim().isNotEmpty && _activeTopic == null
+                                  ? 'Add "${_searchCtrl.text.trim()}" Manually'
+                                  : 'Add Manually',
+                            ),
+                            onPressed: _openManualFallback,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -234,11 +292,44 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                 ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                 sliver: SliverList.separated(
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, i) => _DiscoverRow(book: visible[i]),
+                ),
+              ),
+              // Always offer manual entry fallback even when partial results return
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
+                  child: Card(
+                    color: c.surfaceMuted,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(Icons.help_outline_rounded, size: 20, color: c.inkMuted),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Not seeing the right edition or format?',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _openManualFallback,
+                            icon: const Icon(Icons.edit_note_rounded, size: 17),
+                            label: const Text('Add Manually'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -350,17 +441,9 @@ class _DiscoverRow extends StatelessWidget {
                         backgroundColor: c.forest,
                         foregroundColor: Theme.of(context).colorScheme.onPrimary,
                       ),
-                      tooltip: 'Add to Want to Read',
+                      tooltip: 'Choose format & add to library',
                       icon: const Icon(Icons.bookmark_add_outlined, size: 19),
-                      onPressed: () {
-                        store.upsertExternalBook(book, notify: false);
-                        store.addToLibrary(book.id);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Added "${book.title}" to Want to Read.'),
-                          ),
-                        );
-                      },
+                      onPressed: () => showAddToLibrarySheet(context, book),
                     ),
             ],
           ),
