@@ -162,6 +162,20 @@ void main() {
     expect(find.text('KEEP THE PAGES.'), findsOneWidget);
     expect(find.text('SHARE THE SHELF.'), findsOneWidget);
 
+    final wordmark = tester.widget<Text>(find.text('Awraqio'));
+    final tagline1 = tester.widget<Text>(find.text('KEEP THE PAGES.'));
+    final tagline2 = tester.widget<Text>(find.text('SHARE THE SHELF.'));
+    expect(wordmark.style?.decoration, TextDecoration.none);
+    expect(tagline1.style?.decoration, TextDecoration.none);
+    expect(tagline2.style?.decoration, TextDecoration.none);
+    expect(
+      find.ancestor(
+        of: find.text('Awraqio'),
+        matching: find.byType(Material),
+      ),
+      findsWidgets,
+    );
+
     await tester.tap(find.byType(AwraqioSplashScreen));
     await tester.pump();
     expect(completed, isTrue);

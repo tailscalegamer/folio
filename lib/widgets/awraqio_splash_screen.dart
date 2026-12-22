@@ -9,11 +9,11 @@ import 'awraqio_logo.dart';
 /// Centralized timing config for the Awraqio 2.5D -> 2D splash choreography.
 /// Adjust [speedMultiplier] (e.g. 0.8 faster, 1.2 slower) to tune globally.
 class AwraqioSplashTiming {
-  static const double speedMultiplier = 1.0;
+  static const double speedMultiplier = 1.65;
   static const int totalCoreMs = 2100;
-  static const int defaultHoldMs = 450;
-  static const int reducedMotionMs = 350;
-  static const int exitFadeMs = 250;
+  static const int defaultHoldMs = 1200;
+  static const int reducedMotionMs = 450;
+  static const int exitFadeMs = 420;
 
   // Primary Swiss editorial deceleration curve (zero rubbery bounce).
   static const Curve easeOutEditorial = Cubic(0.22, 1.0, 0.36, 1.0);
@@ -97,12 +97,9 @@ class _AwraqioSplashScreenState extends State<AwraqioSplashScreen>
 
   void _scheduleComplete() {
     if (_completed || !mounted) return;
-    final hold = _reducedMotion ? 180 : widget.holdMs;
+    final hold = _reducedMotion ? 320 : widget.holdMs;
     _holdTimer?.cancel();
-    _holdTimer = Timer(
-      AwraqioSplashTiming.scaled(hold),
-      _finish,
-    );
+    _holdTimer = Timer(Duration(milliseconds: hold), _finish);
   }
 
   void _finish() {
@@ -130,6 +127,7 @@ class _AwraqioSplashScreenState extends State<AwraqioSplashScreen>
       fontSize: 30,
       fontWeight: FontWeight.w500,
       height: 1.15,
+      decoration: TextDecoration.none,
     );
 
     final baseTaglineStyle = (Theme.of(context).textTheme.labelSmall ??
@@ -140,13 +138,15 @@ class _AwraqioSplashScreenState extends State<AwraqioSplashScreen>
       fontWeight: FontWeight.w500,
       letterSpacing: 1.9,
       height: 1.45,
+      decoration: TextDecoration.none,
     );
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.skipOnTap ? _finish : null,
-      child: ColoredBox(
-        color: AwraqioBrand.splashBg,
+    return Material(
+      type: MaterialType.canvas,
+      color: AwraqioBrand.splashBg,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.skipOnTap ? _finish : null,
         child: SafeArea(
           child: Center(
             child: Padding(
