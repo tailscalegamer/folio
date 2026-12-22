@@ -19,7 +19,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   late TextEditingController _nameCtrl;
   late TextEditingController _handleCtrl;
   late TextEditingController _bioCtrl;
-  int _avatarHex = 0xFF2B5243;
+  int _avatarHex = 0xFF234D3C;
   double _annualGoal = 12;
   final Set<BookFormat> _formats = {BookFormat.physical, BookFormat.ebook};
   final Set<String> _genres = {};
@@ -27,12 +27,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final Set<String> _excludedWarnings = {};
 
   static const _avatarPalette = [
-    0xFF2B5243,
-    0xFFC26242,
-    0xFF476478,
-    0xFF6E4C63,
-    0xFFB38632,
-    0xFF3A4F41,
+    0xFF234D3C,
+    0xFF3E586B,
+    0xFF61455A,
+    0xFF8C4630,
+    0xFF6E6254,
+    0xFF2C3230,
   ];
 
   @override
@@ -80,8 +80,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void _next() {
     if (_page < 3) {
       _pageController.nextPage(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
+        duration: FolioMotion.duration(context, FolioMotion.slow),
+        curve: FolioMotion.curve,
       );
     } else {
       _finish();
@@ -108,86 +108,84 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            // Top bar with progress dots + Skip
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
-              child: Row(
-                children: [
-                  Row(
-                    children: List.generate(4, (i) {
-                      final active = i == _page;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.only(right: 6),
-                        height: 6,
-                        width: active ? 22 : 6,
-                        decoration: BoxDecoration(
-                          color: active ? c.forest : c.divider,
-                          borderRadius: BorderRadius.circular(999),
+        child: FolioPageFrame(
+          child: Column(
+            children: [
+              // Quiet progress header + Skip
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+                child: Row(
+                  children: [
+                    Row(
+                      children: List.generate(4, (i) {
+                        final active = i == _page;
+                        return AnimatedContainer(
+                          duration: FolioMotion.duration(context, FolioMotion.normal),
+                          curve: FolioMotion.curve,
+                          margin: const EdgeInsets.only(right: 4),
+                          height: 4,
+                          width: active ? 24 : 8,
+                          decoration: BoxDecoration(
+                            color: active ? c.forest : c.surfaceMuted,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        );
+                      }),
+                    ),
+                    const Spacer(),
+                    if (_page < 3)
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: c.inkSecondary),
+                        onPressed: _finish,
+                        child: const Text('Skip'),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (i) => setState(() => _page = i),
+                  children: [
+                    _buildLandingPage(c),
+                    _buildFamiliarizationPage(c),
+                    _buildProfileStep(c),
+                    _buildPreferencesStep(c),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.divider, width: 1)),
+                ),
+                child: Row(
+                  children: [
+                    if (_page > 0)
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: c.inkSecondary),
+                        onPressed: () => _pageController.previousPage(
+                          duration: FolioMotion.duration(context, FolioMotion.normal),
+                          curve: FolioMotion.curve,
                         ),
-                      );
-                    }),
-                  ),
-                  const Spacer(),
-                  if (_page < 3)
-                    TextButton(
-                      onPressed: _finish,
-                      child: const Text('Skip'),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (i) => setState(() => _page = i),
-                children: [
-                  _buildLandingPage(c),
-                  _buildFamiliarizationPage(c),
-                  _buildProfileStep(c),
-                  _buildPreferencesStep(c),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Row(
-                children: [
-                  if (_page > 0)
-                    TextButton(
-                      onPressed: () => _pageController.previousPage(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                      ),
-                      child: const Text('Back'),
-                    )
-                  else
-                    const SizedBox(width: 64),
-                  const Spacer(),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.forest,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 28,
-                        vertical: 14,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        child: const Text('Back'),
+                      )
+                    else
+                      const SizedBox(width: 64),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: _next,
+                      child: Text(
+                        _page == 0
+                            ? 'Get started'
+                            : (_page == 3 ? 'Start reading' : 'Continue'),
                       ),
                     ),
-                    onPressed: _next,
-                    child: Text(
-                      _page == 0
-                          ? 'Get Started'
-                          : (_page == 3 ? 'Start Reading' : 'Continue'),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -195,75 +193,62 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _buildLandingPage(FolioColors c) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: c.forest,
-              borderRadius: BorderRadius.circular(22),
-              boxShadow: [
-                BoxShadow(
-                  color: c.forest.withValues(alpha: 0.25),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+          Row(
+            children: [
+              const BookmarkTick(width: 4, height: 28),
+              const SizedBox(width: 12),
+              Text(
+                'Folio',
+                style: FolioTheme.editorialSerif.copyWith(
+                  color: c.ink,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: -0.3,
                 ),
-              ],
-            ),
-            child: const Icon(
-              Icons.auto_stories_rounded,
-              size: 36,
-              color: Color(0xFFFFF8EC),
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 32),
           Text(
-            'FOLIO',
-            style: TextStyle(
-              color: c.terracotta,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 2.4,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Every book,\nevery format,\nquietly yours.',
+            'Every book,\nevery format,\nkept in one place',
             style: FolioTheme.editorialSerif.copyWith(
               color: c.ink,
-              fontSize: 38,
-              height: 1.08,
-              fontWeight: FontWeight.w700,
+              fontSize: 34,
+              height: 1.12,
+              fontWeight: FontWeight.w500,
+              letterSpacing: -0.5,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           Text(
-            'Track print, e-books, audiobooks, and manga. Capture quotes, discover real titles via Open Library, and build honest reading stats saved directly on your device.',
+            'Track print, e-books, audiobooks, and manga. Search Open Library, AniList, and Google Books, save quotes, and keep your reading log on this device.',
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                  color: c.inkMuted,
+                  color: c.inkSecondary,
                 ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 24),
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: c.surfaceMuted,
-              borderRadius: BorderRadius.circular(14),
+              color: c.surface,
+              borderRadius: BorderRadius.circular(FolioRadius.card),
+              border: Border.all(color: c.divider),
             ),
             child: Row(
               children: [
                 Icon(Icons.verified_user_outlined, size: 18, color: c.forest),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Starts completely fresh — zero fake books or stats preloaded.',
+                    'Starts completely empty with local JSON backup',
                     style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
                       color: c.ink,
                     ),
                   ),
@@ -278,48 +263,44 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _buildFamiliarizationPage(FolioColors c) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
       children: [
         Text(
           'How Folio works',
           style: Theme.of(context).textTheme.displaySmall,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
-          'Everything you need to build a reading habit, all in one place.',
+          'Four tools built around a quiet personal reading log',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
         const SizedBox(height: 24),
-        _TourCard(
+        const _TourCard(
           icon: Icons.qr_code_scanner_rounded,
-          accent: c.forest,
-          title: 'Scan, Search, or Add Manually',
+          title: 'Scan, search, or add manually',
           body:
-              'Scan real ISBN barcodes with your camera or search Open Library for metadata and cover thumbnails. Offline or obscure edition? Add it manually anytime with a clean fallback cover.',
+              'Scan ISBN barcodes with your camera or search Open Library, AniList, and Google Books. Add obscure editions manually with a custom gallery or camera cover.',
         ),
         const SizedBox(height: 12),
-        _TourCard(
+        const _TourCard(
           icon: Icons.headphones_rounded,
-          accent: c.terracotta,
-          title: 'All Four Formats Supported',
+          title: 'All four reading formats',
           body:
-              'Track pages for physical books, % for EPUB/PDFs, hours/mins with playback speed for audiobooks, and chapters for comics & manga.',
+              'Log pages for print, percentages for EPUB and PDF, listening minutes with playback speed for audiobooks, and chapters for comics and manga.',
         ),
         const SizedBox(height: 12),
-        _TourCard(
+        const _TourCard(
           icon: Icons.insights_rounded,
-          accent: c.gold,
-          title: 'Real Stats, Quotes & Wrapped',
+          title: 'Real stats, quotes, and Wrapped',
           body:
-              'Every reading session you log lights up your streak heatmap, monthly chart, format donut, and Year-in-Review deck—zero dummy numbers.',
+              'Every reading session updates your streak heatmap, monthly chart, format ledger, and year-in-review story cards.',
         ),
         const SizedBox(height: 12),
-        _TourCard(
-          icon: Icons.groups_outlined,
-          accent: c.slate,
-          title: 'Local-First Until You Connect a Server',
+        const _TourCard(
+          icon: Icons.cloud_off_outlined,
+          title: 'Local-first until you add a server',
           body:
-              'Your library, notes, profile, and reviews stay saved on this device. Real friend feeds and buddy reads unlock once a backend server is connected.',
+              'Your library, notes, profile, and backups stay on this device. Shared feeds and buddy reads stay turned off until a server is connected.',
         ),
       ],
     );
@@ -336,49 +317,64 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             .join();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
       children: [
         Text(
-          'Create your profile',
+          'Your profile',
           style: Theme.of(context).textTheme.displaySmall,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
-          'Stored locally on your device — editable anytime in Profile.',
+          'Saved locally on this device and editable anytime',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
         const SizedBox(height: 24),
         Center(
-          child: CircleAvatar(
-            radius: 40,
-            backgroundColor: Color(_avatarHex),
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: Color(_avatarHex),
+              shape: BoxShape.circle,
+              border: Border.all(color: c.divider, width: 1),
+            ),
+            alignment: Alignment.center,
             child: Text(
               initials,
               style: FolioTheme.editorialSerif.copyWith(
                 color: Colors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
+                fontSize: 26,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: _avatarPalette.map((hex) {
             final selected = _avatarHex == hex;
-            return GestureDetector(
-              onTap: () => setState(() => _avatarHex = hex),
-              child: Container(
-                width: 30,
-                height: 30,
-                margin: const EdgeInsets.symmetric(horizontal: 5),
-                decoration: BoxDecoration(
-                  color: Color(hex),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected ? c.ink : Colors.transparent,
-                    width: 2.5,
+            return Semantics(
+              button: true,
+              label: 'Choose avatar color',
+              child: GestureDetector(
+                onTap: () => setState(() => _avatarHex = hex),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Color(hex),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: selected ? c.ink : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -391,14 +387,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(
             labelText: 'Display name',
-            hintText: 'e.g., Samira Rahman',
+            hintText: 'Samira Rahman',
           ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _handleCtrl,
           decoration: const InputDecoration(
-            labelText: 'Reader handle (optional)',
+            labelText: 'Handle (optional)',
             hintText: '@samirareads',
           ),
         ),
@@ -408,7 +404,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           maxLines: 2,
           decoration: const InputDecoration(
             labelText: 'Short bio (optional)',
-            hintText: 'Sci-fi nights, manga weekends, tea always.',
+            hintText: 'Sci-fi nights, manga weekends',
           ),
         ),
       ],
@@ -417,18 +413,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _buildPreferencesStep(FolioColors c) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
       children: [
         Text(
-          'Personalize Folio',
+          'Reading preferences',
           style: Theme.of(context).textTheme.displaySmall,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
-          'Set your goal, formats, and content filters.',
+          'Set your annual goal, formats, and content filters',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -439,33 +435,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '${DateTime.now().year} Reading Goal',
+                      '${DateTime.now().year} reading goal',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
                       '${_annualGoal.round()} books',
-                      style: TextStyle(
+                      style: FolioTheme.figureStyle(
                         color: c.forest,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
+                        size: 15,
+                        weight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 4),
                 Slider(
                   value: _annualGoal,
                   min: 1,
                   max: 100,
                   divisions: 99,
-                  activeColor: c.forest,
                   onChanged: (v) => setState(() => _annualGoal = v),
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 18),
-        Text('Preferred Formats', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 20),
+        Text('Preferred formats', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -473,7 +469,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: BookFormat.values.map((f) {
             final sel = _formats.contains(f);
             return FilterChip(
-              avatar: Icon(f.icon, size: 15),
+              avatar: Icon(f.icon, size: 16, color: sel ? c.forest : c.inkMuted),
               label: Text(f.label),
               selected: sel,
               onSelected: (_) => setState(() {
@@ -482,12 +478,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             );
           }).toList(),
         ),
-        const SizedBox(height: 18),
-        Text('Favorite Genres', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 20),
+        Text('Favorite genres', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 7,
-          runSpacing: 7,
+          spacing: 8,
+          runSpacing: 8,
           children: SeedData.allGenres.take(8).map((g) {
             final sel = _genres.contains(g);
             return FilterChip(
@@ -499,12 +495,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             );
           }).toList(),
         ),
-        const SizedBox(height: 18),
-        Text('Favorite Moods', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 20),
+        Text('Favorite moods', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 7,
-          runSpacing: 7,
+          spacing: 8,
+          runSpacing: 8,
           children: SeedData.allMoods.take(7).map((m) {
             final sel = _moods.contains(m);
             return FilterChip(
@@ -516,27 +512,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             );
           }).toList(),
         ),
-        const SizedBox(height: 18),
-        Row(
-          children: [
-            Icon(Icons.shield_outlined, size: 16, color: c.terracotta),
-            const SizedBox(width: 6),
-            Text(
-              'Hide Content Warnings in Discover',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
+        const SizedBox(height: 20),
+        Text(
+          'Hide content warnings in Discover',
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 7,
-          runSpacing: 7,
+          spacing: 8,
+          runSpacing: 8,
           children: SeedData.allContentWarnings.map((w) {
             final sel = _excludedWarnings.contains(w);
             return FilterChip(
               label: Text(w),
               selected: sel,
-              selectedColor: c.terracotta.withValues(alpha: 0.18),
+              selectedColor: c.terracotta.withValues(alpha: 0.14),
               onSelected: (_) => setState(() {
                 sel ? _excludedWarnings.remove(w) : _excludedWarnings.add(w);
               }),
@@ -551,18 +541,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 class _TourCard extends StatelessWidget {
   const _TourCard({
     required this.icon,
-    required this.accent,
     required this.title,
     required this.body,
   });
 
   final IconData icon;
-  final Color accent;
   final String title;
   final String body;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.folio;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -570,14 +559,15 @@ class _TourCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.13),
-                borderRadius: BorderRadius.circular(12),
+                color: c.surfaceMuted,
+                borderRadius: BorderRadius.circular(FolioRadius.control),
               ),
-              child: Icon(icon, color: accent, size: 22),
+              child: Icon(icon, color: c.inkSecondary, size: 18),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

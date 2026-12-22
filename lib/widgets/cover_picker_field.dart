@@ -6,7 +6,7 @@ import '../services/cover_image_service.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
 
-/// Reusable cover editor with live preview, Gallery/Camera photo pickers,
+/// Reusable cover editor with live preview, gallery/camera photo pickers,
 /// Open Library ISBN auto-cover lookup, URL input, and fallback reset.
 class CoverPickerField extends StatelessWidget {
   const CoverPickerField({
@@ -32,7 +32,7 @@ class CoverPickerField extends StatelessWidget {
     return Card(
       color: c.surfaceMuted,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(FolioSpace.s3),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -45,36 +45,50 @@ class CoverPickerField extends StatelessWidget {
               height: 102,
               showFormatBadge: false,
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: FolioSpace.s3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Book Cover', style: Theme.of(context).textTheme.labelLarge),
-                  const SizedBox(height: 6),
+                  Text(
+                    'Book cover',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: FolioSpace.s2),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                    spacing: FolioSpace.s2,
+                    runSpacing: FolioSpace.s2,
                     children: [
                       ActionChip(
-                        avatar: const Icon(Icons.photo_library_outlined, size: 15),
+                        avatar: const Icon(
+                          Icons.photo_library_outlined,
+                          size: 16,
+                        ),
                         label: const Text('Gallery'),
                         onPressed: () async {
-                          final picked = await CoverImageService.pickFromGallery();
+                          final picked =
+                              await CoverImageService.pickFromGallery();
                           if (picked != null) onChanged(picked);
                         },
                       ),
                       if (CoverImageService.supportsCamera)
                         ActionChip(
-                          avatar: const Icon(Icons.photo_camera_outlined, size: 15),
+                          avatar: const Icon(
+                            Icons.photo_camera_outlined,
+                            size: 16,
+                          ),
                           label: const Text('Camera'),
                           onPressed: () async {
-                            final picked = await CoverImageService.pickFromCamera();
+                            final picked =
+                                await CoverImageService.pickFromCamera();
                             if (picked != null) onChanged(picked);
                           },
                         ),
                       ActionChip(
-                        avatar: const Icon(Icons.image_search_outlined, size: 15),
+                        avatar: const Icon(
+                          Icons.image_search_outlined,
+                          size: 16,
+                        ),
                         label: const Text('ISBN'),
                         onPressed: () {
                           final url = OpenLibraryService.coverUrlFromIsbn(
@@ -95,34 +109,45 @@ class CoverPickerField extends StatelessWidget {
                       ),
                       if (coverValue != null && coverValue!.trim().isNotEmpty)
                         ActionChip(
-                          avatar: const Icon(Icons.hide_image_outlined, size: 15),
+                          avatar: const Icon(
+                            Icons.hide_image_outlined,
+                            size: 16,
+                          ),
                           label: const Text('Reset'),
                           onPressed: () => onChanged(null),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: FolioSpace.s2),
                   if (_isLocalDataUri)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                        horizontal: FolioSpace.s2,
+                        vertical: FolioSpace.s1,
                       ),
                       decoration: BoxDecoration(
-                        color: c.forest.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
+                        color: c.forest.withValues(alpha: 0.08),
+                        borderRadius:
+                            BorderRadius.circular(FolioRadius.control),
+                        border: Border.all(
+                          color: c.forest.withValues(alpha: 0.2),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.check_circle_outline_rounded, size: 14, color: c.forest),
-                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 15,
+                            color: c.forest,
+                          ),
+                          const SizedBox(width: FolioSpace.s2),
                           Flexible(
                             child: Text(
-                              'Custom photo saved offline & in JSON backup',
+                              'Saved offline and included in JSON backup',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                                 color: c.forest,
                               ),
                             ),
@@ -135,17 +160,18 @@ class CoverPickerField extends StatelessWidget {
                       initialValue: coverValue ?? '',
                       key: ValueKey('cover_url_${coverValue ?? ''}'),
                       keyboardType: TextInputType.url,
-                      style: const TextStyle(fontSize: 12.5),
+                      style: const TextStyle(fontSize: 13),
                       decoration: const InputDecoration(
                         isDense: true,
                         labelText: 'Or paste image URL',
                         hintText: 'https://...',
                         contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 9,
+                          horizontal: FolioSpace.s3,
+                          vertical: 10,
                         ),
                       ),
-                      onChanged: (v) => onChanged(v.trim().isEmpty ? null : v.trim()),
+                      onChanged: (v) =>
+                          onChanged(v.trim().isEmpty ? null : v.trim()),
                     ),
                 ],
               ),

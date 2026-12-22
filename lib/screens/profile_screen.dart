@@ -20,284 +20,307 @@ class ProfileScreen extends StatelessWidget {
         title: const Text('Profile'),
         actions: [
           IconButton(
-            tooltip: 'Edit Profile',
+            tooltip: 'Edit profile',
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => _showEditProfileSheet(context, store),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          // Profile Hero Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 36,
-                    backgroundColor: Color(profile.avatarHex),
-                    child: Text(
-                      profile.initials,
-                      style: FolioTheme.editorialSerif.copyWith(
-                        color: Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
+      body: FolioPageFrame(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          children: [
+            // Profile header card
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: Color(profile.avatarHex),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.divider, width: 1),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        profile.initials,
+                        style: FolioTheme.editorialSerif.copyWith(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    profile.displayName,
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  Text(
-                    profile.handle,
-                    style: TextStyle(
-                      color: c.forest,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  if (profile.bio.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     Text(
-                      profile.bio,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
+                      profile.displayName,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      profile.handle,
+                      style: TextStyle(
+                        color: c.inkSecondary,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    if (profile.bio.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        profile.bio,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    Divider(color: c.divider),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _StatChip(label: 'Books', value: '${store.libraryBooks.length}'),
+                        _StatChip(label: 'Finished', value: '${store.finishedCountThisYear}'),
+                        _StatChip(label: 'Quotes', value: '${store.quotes.length}'),
+                        _StatChip(label: 'Streak', value: '${store.streakDays}d'),
+                      ],
                     ),
                   ],
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _StatChip(label: 'Books', value: '${store.libraryBooks.length}'),
-                      _StatChip(label: 'Finished', value: '${store.finishedCountThisYear}'),
-                      _StatChip(label: 'Quotes', value: '${store.quotes.length}'),
-                      _StatChip(label: 'Streak', value: '${store.streakDays}d'),
-                    ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 24),
+            Text('Reading preferences', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: Icon(Icons.flag_outlined, size: 20, color: c.inkSecondary),
+                    title: const Text('Annual reading goal'),
+                    subtitle: Text(
+                      '${store.finishedCountThisYear} of ${store.annualGoal} books',
+                      style: FolioTheme.figureStyle(
+                        color: c.inkMuted,
+                        size: 13,
+                        weight: FontWeight.w400,
+                      ),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.inkMuted),
+                    onTap: () => _showGoalSheet(context, store),
+                  ),
+                  const Divider(),
+                  SwitchListTile(
+                    secondary: Icon(
+                      store.darkMode ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                      size: 20,
+                      color: c.inkSecondary,
+                    ),
+                    title: const Text('Dark theme'),
+                    subtitle: Text(store.darkMode ? 'Charcoal ink' : 'Paper'),
+                    value: store.darkMode,
+                    onChanged: (_) => store.toggleDarkMode(),
                   ),
                 ],
               ),
             ),
-          ),
 
-          const SizedBox(height: 20),
-          Text('Reading Preferences', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.flag_outlined, color: c.forest),
-                  title: const Text('Annual Reading Goal'),
-                  subtitle: Text('${store.finishedCountThisYear} of ${store.annualGoal} books'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showGoalSheet(context, store),
-                ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: Icon(
-                    store.darkMode ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
-                    color: c.terracotta,
-                  ),
-                  title: const Text('Midnight Theme'),
-                  subtitle: Text(store.darkMode ? 'Dark reading mode on' : 'Paper light mode on'),
-                  value: store.darkMode,
-                  activeThumbColor: c.forest,
-                  onChanged: (_) => store.toggleDarkMode(),
-                ),
-              ],
+            const SizedBox(height: 20),
+            Text('Preferred formats', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: BookFormat.values.map((f) {
+                final active = profile.preferredFormats.contains(f);
+                return FilterChip(
+                  avatar: Icon(f.icon, size: 16, color: active ? c.forest : c.inkMuted),
+                  label: Text(f.label),
+                  selected: active,
+                  onSelected: (_) {
+                    final next = Set<BookFormat>.from(profile.preferredFormats);
+                    active ? next.remove(f) : next.add(f);
+                    store.updateProfile(
+                      profile.copyWith(preferredFormats: next.toList()),
+                    );
+                  },
+                );
+              }).toList(),
             ),
-          ),
 
-          const SizedBox(height: 16),
-          Text('Preferred Formats', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: BookFormat.values.map((f) {
-              final active = profile.preferredFormats.contains(f);
-              return FilterChip(
-                avatar: Icon(f.icon, size: 15),
-                label: Text(f.label),
-                selected: active,
-                onSelected: (_) {
-                  final next = Set<BookFormat>.from(profile.preferredFormats);
-                  active ? next.remove(f) : next.add(f);
-                  store.updateProfile(
-                    profile.copyWith(preferredFormats: next.toList()),
-                  );
-                },
-              );
-            }).toList(),
-          ),
+            const SizedBox(height: 20),
+            Text('Excluded content warnings', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: SeedData.allContentWarnings.map((w) {
+                final excluded = store.excludedWarnings.contains(w);
+                return FilterChip(
+                  label: Text(w),
+                  selected: excluded,
+                  selectedColor: c.terracotta.withValues(alpha: 0.14),
+                  onSelected: (_) => store.toggleExcludedWarning(w),
+                );
+              }).toList(),
+            ),
 
-          const SizedBox(height: 16),
-          Text('Excluded Content Warnings', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: SeedData.allContentWarnings.map((w) {
-              final excluded = store.excludedWarnings.contains(w);
-              return FilterChip(
-                label: Text(w),
-                selected: excluded,
-                selectedColor: c.terracotta.withValues(alpha: 0.18),
-                onSelected: (_) => store.toggleExcludedWarning(w),
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 22),
-          Text('Local JSON Backup', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.save_alt_rounded, color: c.forest),
-                  title: const Text('Save Local Backup (.json)'),
-                  subtitle: Text(
-                    store.lastBackupAt != null
-                        ? 'Auto-saved ${store.lastBackupAt!.toLocal().toString().substring(0, 16)} · reusable JSON'
-                        : 'Saves folio_backup.json on this device',
-                  ),
-                  onTap: () async {
-                    final path = await store.saveBackupToLocalFile();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            path != null
-                                ? 'Saved backup to $path'
-                                : 'Saved JSON snapshot inside app storage.',
+            const SizedBox(height: 24),
+            Text('Local JSON backup', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: Icon(Icons.save_alt_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Save local backup'),
+                    subtitle: Text(
+                      store.lastBackupAt != null
+                          ? 'Last saved ${store.lastBackupAt!.toLocal().toString().substring(0, 16)}'
+                          : 'Writes folio_backup.json on this device',
+                      style: FolioTheme.figureStyle(
+                        color: c.inkMuted,
+                        size: 13,
+                        weight: FontWeight.w400,
+                      ),
+                    ),
+                    onTap: () async {
+                      final path = await store.saveBackupToLocalFile();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              path != null
+                                  ? 'Saved backup to $path'
+                                  : 'Saved snapshot in app storage',
+                            ),
                           ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.code_rounded, color: c.slate),
-                  title: const Text('Export / Copy JSON Backup'),
-                  subtitle: const Text('View or copy pretty JSON to save anywhere'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showExportJsonSheet(context, store),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.restore_rounded, color: c.terracotta),
-                  title: const Text('Restore Last Local Backup'),
-                  subtitle: const Text('Loads folio_backup.json or safety snapshot'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
-                    final res = await store.restoreFromLocalBackup(merge: false);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(res.message)),
-                      );
-                    }
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.upload_file_rounded, color: c.gold),
-                  title: const Text('Import / Reuse JSON Backup'),
-                  subtitle: const Text('Paste a saved JSON backup (Replace or Merge)'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showImportJsonSheet(context, store),
-                ),
-              ],
+                        );
+                      }
+                    },
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.code_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Export or copy JSON'),
+                    subtitle: const Text('View or copy formatted backup data'),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.inkMuted),
+                    onTap: () => _showExportJsonSheet(context, store),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.restore_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Restore last backup'),
+                    subtitle: const Text('Loads folio_backup.json or saved snapshot'),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.inkMuted),
+                    onTap: () async {
+                      final res = await store.restoreFromLocalBackup(merge: false);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.message)),
+                        );
+                      }
+                    },
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.upload_file_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Import JSON backup'),
+                    subtitle: const Text('Paste a saved backup to replace or merge'),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.inkMuted),
+                    onTap: () => _showImportJsonSheet(context, store),
+                  ),
+                ],
+              ),
             ),
-          ),
 
-          const SizedBox(height: 22),
-          Text('APIs & Data', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.key_rounded, color: store.hasGoogleBooksApiKey ? c.forest : c.gold),
-                  title: const Text('Google Books API Key (Optional)'),
-                  subtitle: Text(
-                    store.hasGoogleBooksApiKey
-                        ? 'Configured locally on this device (not in backups)'
-                        : 'Add a free key for better Bangla & non-English results',
+            const SizedBox(height: 24),
+            Text('APIs and data', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: Icon(
+                      Icons.key_rounded,
+                      size: 20,
+                      color: store.hasGoogleBooksApiKey ? c.forest : c.inkSecondary,
+                    ),
+                    title: const Text('Google Books API key (optional)'),
+                    subtitle: Text(
+                      store.hasGoogleBooksApiKey
+                          ? 'Saved locally on this device (excluded from backups)'
+                          : 'Add a free key to improve Bangla and non-English search',
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.inkMuted),
+                    onTap: () => _showGoogleBooksKeySheet(context, store),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showGoogleBooksKeySheet(context, store),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.public_rounded, color: c.forest),
-                  title: const Text('Active Catalogs & Covers'),
-                  subtitle: Text(
-                    '${store.metadataProviderName}. AniList powers Light Novels & Manga with no key needed.',
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.public_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Active catalogs'),
+                    subtitle: Text(store.metadataProviderName),
                   ),
-                ),
-                const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Default Search Language',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 6,
-                        children: SeedData.supportedLanguages.map((lang) {
-                          final active = store.preferredLanguage == lang.code;
-                          return ChoiceChip(
-                            label: Text(lang.label),
-                            selected: active,
-                            onSelected: (_) => store.setPreferredLanguage(lang.code),
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                  const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Default search language',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: SeedData.supportedLanguages.map((lang) {
+                            final active = store.preferredLanguage == lang.code;
+                            return ChoiceChip(
+                              label: Text(lang.label),
+                              selected: active,
+                              onSelected: (_) => store.setPreferredLanguage(lang.code),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.cloud_off_outlined, color: c.slate),
-                  title: const Text('Social Sync Status'),
-                  subtitle: const Text(
-                    'Local-only mode. Connect a backend server later for real friend feeds, following & buddy reads.',
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.cloud_off_outlined, size: 20, color: c.inkSecondary),
+                    title: const Text('Social sync'),
+                    subtitle: const Text('Local-only mode until a backend server is connected'),
                   ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.replay_rounded, color: c.inkMuted),
-                  title: const Text('Replay Welcome & Setup Tour'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    store.reopenOnboarding();
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB33A3A)),
-                  title: const Text(
-                    'Clear All Local Data',
-                    style: TextStyle(color: Color(0xFFB33A3A), fontWeight: FontWeight.w600),
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.replay_rounded, size: 20, color: c.inkSecondary),
+                    title: const Text('Replay setup tour'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      store.reopenOnboarding();
+                    },
                   ),
-                  subtitle: const Text('Removes active data (last JSON backup stays restorable)'),
-                  onTap: () => _confirmClear(context, store),
-                ),
-              ],
+                  const Divider(),
+                  ListTile(
+                    leading: Icon(Icons.delete_outline_rounded, size: 20, color: c.danger),
+                    title: Text(
+                      'Clear local data',
+                      style: TextStyle(color: c.danger, fontWeight: FontWeight.w500),
+                    ),
+                    subtitle: const Text('Last JSON backup remains restorable'),
+                    onTap: () => _confirmClear(context, store),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -308,12 +331,12 @@ class ProfileScreen extends StatelessWidget {
     final bioCtrl = TextEditingController(text: store.profile.bio);
     int avatarHex = store.profile.avatarHex;
     const palette = [
-      0xFF2B5243,
-      0xFFC26242,
-      0xFF476478,
-      0xFF6E4C63,
-      0xFFB38632,
-      0xFF3A4F41,
+      0xFF234D3C,
+      0xFF3E586B,
+      0xFF61455A,
+      0xFF8C4630,
+      0xFF6E6254,
+      0xFF2C3230,
     ];
 
     await showModalBottomSheet<void>(
@@ -335,51 +358,55 @@ class ProfileScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Edit Profile', style: Theme.of(ctx).textTheme.headlineSmall),
-                  const SizedBox(height: 12),
+                  Text('Edit profile', style: Theme.of(ctx).textTheme.headlineSmall),
+                  const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: palette.map((hex) {
                       final sel = avatarHex == hex;
                       return GestureDetector(
                         onTap: () => setModal(() => avatarHex = hex),
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          margin: const EdgeInsets.symmetric(horizontal: 5),
-                          decoration: BoxDecoration(
-                            color: Color(hex),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: sel ? c.ink : Colors.transparent,
-                              width: 2.5,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: Color(hex),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: sel ? c.ink : Colors.transparent,
+                                  width: 2,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(labelText: 'Display name'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: handleCtrl,
                     decoration: const InputDecoration(labelText: 'Handle'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: bioCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(labelText: 'Bio'),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.forest),
                       onPressed: () {
                         final n = nameCtrl.text.trim();
                         final h = handleCtrl.text.trim();
@@ -395,7 +422,7 @@ class ProfileScreen extends StatelessWidget {
                         );
                         Navigator.pop(ctx);
                       },
-                      child: const Text('Save Profile'),
+                      child: const Text('Save'),
                     ),
                   ),
                 ],
@@ -419,38 +446,37 @@ class ProfileScreen extends StatelessWidget {
         final c = ctx.folio;
         return StatefulBuilder(
           builder: (ctx, setModal) => Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Annual Reading Goal', style: Theme.of(ctx).textTheme.headlineSmall),
-                const SizedBox(height: 10),
+                Text('Annual reading goal', style: Theme.of(ctx).textTheme.headlineSmall),
+                const SizedBox(height: 16),
                 Text(
                   '${goal.round()} books',
-                  style: FolioTheme.editorialSerif.copyWith(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w700,
-                    color: c.forest,
+                  style: FolioTheme.figureStyle(
+                    color: c.ink,
+                    size: 32,
+                    weight: FontWeight.w500,
                   ),
                 ),
+                const SizedBox(height: 8),
                 Slider(
                   value: goal.clamp(1, 150),
                   min: 1,
                   max: 150,
                   divisions: 149,
-                  activeColor: c.forest,
                   onChanged: (v) => setModal(() => goal = v),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: c.forest),
                     onPressed: () {
                       store.setAnnualGoal(goal.round());
                       Navigator.pop(ctx);
                     },
-                    child: const Text('Save Goal'),
+                    child: const Text('Save'),
                   ),
                 ),
               ],
@@ -462,12 +488,13 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Future<void> _confirmClear(BuildContext context, FolioStore store) async {
+    final c = context.folio;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear all local data?'),
+        title: const Text('Clear local data'),
         content: const Text(
-          'This removes every book, reading session, quote, and review stored on this device. Your profile stays intact.',
+          'This removes every book, reading session, quote, and review stored on this device. Your profile stays intact and the last backup remains restorable.',
         ),
         actions: [
           TextButton(
@@ -475,9 +502,9 @@ class ProfileScreen extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB33A3A)),
+            style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Clear Data'),
+            child: const Text('Clear'),
           ),
         ],
       ),
@@ -487,9 +514,7 @@ class ProfileScreen extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Active data cleared. Tap "Restore Last Local Backup" anytime to undo.',
-            ),
+            content: Text('Active data cleared. Tap Restore last backup to undo'),
           ),
         );
       }
@@ -515,12 +540,12 @@ class ProfileScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Reusable JSON Backup',
+                  'Reusable JSON backup',
                   style: Theme.of(ctx).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Save this JSON to Files, Notes, or Drive. Import it anytime in Folio to restore or merge your library.',
+                  'Copy or save this file anywhere, then import it later to restore or merge',
                   style: Theme.of(ctx).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 12),
@@ -530,7 +555,7 @@ class ProfileScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: c.surfaceMuted,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(FolioRadius.control),
                       border: Border.all(color: c.divider),
                     ),
                     child: SingleChildScrollView(
@@ -538,37 +563,36 @@ class ProfileScreen extends StatelessWidget {
                         jsonText,
                         style: TextStyle(
                           fontFamily: 'monospace',
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: c.ink,
                         ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: c.forest),
-                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
                         label: const Text('Copy JSON'),
                         onPressed: () async {
                           await Clipboard.setData(ClipboardData(text: jsonText));
                           if (ctx.mounted) {
                             ScaffoldMessenger.of(ctx).showSnackBar(
                               const SnackBar(
-                                content: Text('Copied JSON backup to clipboard!'),
+                                content: Text('Copied JSON backup to clipboard'),
                               ),
                             );
                           }
                         },
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.save_alt_rounded, size: 17),
-                      label: const Text('Save File'),
+                      icon: const Icon(Icons.save_alt_rounded, size: 18),
+                      label: const Text('Save file'),
                       onPressed: () async {
                         final path = await store.saveBackupToLocalFile();
                         if (ctx.mounted) {
@@ -577,7 +601,7 @@ class ProfileScreen extends StatelessWidget {
                               content: Text(
                                 path != null
                                     ? 'Saved $path'
-                                    : 'Saved snapshot in app storage.',
+                                    : 'Saved snapshot in app storage',
                               ),
                             ),
                           );
@@ -607,7 +631,6 @@ class ProfileScreen extends StatelessWidget {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        final c = ctx.folio;
         return StatefulBuilder(
           builder: (ctx, setModal) => Padding(
             padding: EdgeInsets.fromLTRB(
@@ -622,20 +645,20 @@ class ProfileScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Import JSON Backup',
+                    'Import JSON backup',
                     style: Theme.of(ctx).textTheme.headlineSmall,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
-                    'Paste a previously exported Folio JSON backup to restore or merge your books, quotes, reviews, and sessions.',
+                    'Paste a Folio JSON backup to restore or merge your library',
                     style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: ActionChip(
-                      avatar: const Icon(Icons.content_paste_rounded, size: 15),
-                      label: const Text('Paste from clipboard'),
+                      avatar: const Icon(Icons.content_paste_rounded, size: 16),
+                      label: const Text('Paste'),
                       onPressed: () async {
                         final data = await Clipboard.getData(Clipboard.kTextPlain);
                         if (data?.text != null) {
@@ -652,38 +675,28 @@ class ProfileScreen extends StatelessWidget {
                     controller: jsonCtrl,
                     maxLines: 6,
                     style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Backup JSON',
-                      hintText: '{ "app": "folio", "schemaVersion": 2, ... }',
+                      hintText: '{ "app": "folio", "schemaVersion": 2 }',
+                      errorText: error,
                     ),
                   ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: merge,
-                    activeThumbColor: c.forest,
                     title: const Text('Merge with existing library'),
                     subtitle: Text(
                       merge
                           ? 'Keeps current items and updates matching IDs'
                           : 'Replaces current library with backup contents',
-                      style: const TextStyle(fontSize: 12),
                     ),
                     onChanged: (v) => setModal(() => merge = v),
                   ),
-                  if (error != null) ...[
-                    Text(
-                      error!,
-                      style: const TextStyle(
-                        color: Color(0xFFB33A3A),
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.forest),
                       onPressed: () async {
                         final res = await store.importBackupJson(
                           jsonCtrl.text,
@@ -700,7 +713,7 @@ class ProfileScreen extends StatelessWidget {
                           );
                         }
                       },
-                      child: Text(merge ? 'Merge Backup' : 'Restore Backup'),
+                      child: Text(merge ? 'Merge' : 'Restore'),
                     ),
                   ),
                 ],
@@ -725,7 +738,6 @@ class ProfileScreen extends StatelessWidget {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        final c = ctx.folio;
         return StatefulBuilder(
           builder: (ctx, setModal) => Padding(
             padding: EdgeInsets.fromLTRB(
@@ -740,27 +752,28 @@ class ProfileScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Google Books API Key',
+                    'Google Books API key',
                     style: Theme.of(ctx).textTheme.headlineSmall,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
-                    'Optional — improves Bangla (bn) and non-English book search & covers. Stored only on this device and never included in exported JSON backups.',
+                    'Optional. Stored locally on this device and excluded from exported JSON backups.',
                     style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: keyCtrl,
                     obscureText: obscure,
                     decoration: InputDecoration(
-                      labelText: 'API Key',
-                      hintText: 'AIza...',
+                      labelText: 'API key',
+                      hintText: 'AIza',
                       suffixIcon: IconButton(
+                        tooltip: obscure ? 'Show key' : 'Hide key',
                         icon: Icon(
                           obscure
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
-                          size: 19,
+                          size: 20,
                         ),
                         onPressed: () => setModal(() => obscure = !obscure),
                       ),
@@ -776,7 +789,7 @@ class ProfileScreen extends StatelessWidget {
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Google Books API key removed.'),
+                                content: Text('Google Books API key removed'),
                               ),
                             );
                           },
@@ -784,7 +797,6 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       const Spacer(),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: c.forest),
                         onPressed: () {
                           store.setGoogleBooksApiKey(keyCtrl.text);
                           Navigator.pop(ctx);
@@ -792,13 +804,13 @@ class ProfileScreen extends StatelessWidget {
                             SnackBar(
                               content: Text(
                                 keyCtrl.text.trim().isEmpty
-                                    ? 'Google Books API key cleared.'
-                                    : 'Google Books API key saved locally.',
+                                    ? 'Google Books API key cleared'
+                                    : 'Google Books API key saved locally',
                               ),
                             ),
                           );
                         },
-                        child: const Text('Save Key'),
+                        child: const Text('Save'),
                       ),
                     ],
                   ),
@@ -826,13 +838,14 @@ class _StatChip extends StatelessWidget {
       children: [
         Text(
           value,
-          style: FolioTheme.editorialSerif.copyWith(
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
+          style: FolioTheme.figureStyle(
             color: c.ink,
+            size: 20,
+            weight: FontWeight.w500,
           ),
         ),
-        Text(label, style: TextStyle(fontSize: 11.5, color: c.inkMuted)),
+        const SizedBox(height: 2),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
       ],
     );
   }

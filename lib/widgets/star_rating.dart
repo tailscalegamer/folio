@@ -17,20 +17,23 @@ class StarRatingDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final starColor = color ?? context.folio.gold;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(5, (index) {
-        final value = index + 1;
-        IconData icon;
-        if (rating >= value) {
-          icon = Icons.star_rounded;
-        } else if (rating >= value - 0.5) {
-          icon = Icons.star_half_rounded;
-        } else {
-          icon = Icons.star_outline_rounded;
-        }
-        return Icon(icon, size: size, color: starColor);
-      }),
+    return Semantics(
+      label: '${rating.toStringAsFixed(1)} out of 5 stars',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(5, (index) {
+          final value = index + 1;
+          IconData icon;
+          if (rating >= value) {
+            icon = Icons.star_rounded;
+          } else if (rating >= value - 0.5) {
+            icon = Icons.star_half_rounded;
+          } else {
+            icon = Icons.star_outline_rounded;
+          }
+          return Icon(icon, size: size, color: starColor);
+        }),
+      ),
     );
   }
 }
@@ -40,7 +43,7 @@ class HalfStarRatingPicker extends StatelessWidget {
     super.key,
     required this.rating,
     required this.onChanged,
-    this.size = 30,
+    this.size = 28,
   });
 
   final double rating;
@@ -66,15 +69,22 @@ class HalfStarRatingPicker extends StatelessWidget {
             } else {
               icon = Icons.star_outline_rounded;
             }
-            return GestureDetector(
-              onTapDown: (details) {
-                final half = details.localPosition.dx < size * 0.5 ? 0.5 : 1.0;
-                onChanged((i + half).clamp(0.5, 5.0));
-              },
-              child: SizedBox(
-                width: size + 4,
-                height: size + 4,
-                child: Icon(icon, size: size, color: c.gold),
+            return Semantics(
+              button: true,
+              label: 'Rate $starValue stars',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) {
+                  final half = details.localPosition.dx < 22 ? 0.5 : 1.0;
+                  onChanged((i + half).clamp(0.5, 5.0));
+                },
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: Icon(icon, size: size, color: c.gold),
+                  ),
+                ),
               ),
             );
           }),
@@ -82,9 +92,13 @@ class HalfStarRatingPicker extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           rating == 0
-              ? 'Tap left or right half of a star'
-              : '${rating.toStringAsFixed(rating == rating.roundToDouble() ? 0 : 1)} / 5 stars',
-          style: Theme.of(context).textTheme.bodyMedium,
+              ? 'Tap left or right half to rate'
+              : '${rating.toStringAsFixed(rating == rating.roundToDouble() ? 0 : 1)} / 5',
+          style: FolioTheme.figureStyle(
+            color: c.inkSecondary,
+            size: 13,
+            weight: FontWeight.w400,
+          ),
         ),
       ],
     );

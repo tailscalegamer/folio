@@ -58,6 +58,8 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
   final _unitsController = TextEditingController(text: '300');
   final _coverUrlController = TextEditingController();
   final _synopsisController = TextEditingController();
+  String? _titleError;
+  String? _authorError;
   BookFormat _format = BookFormat.physical;
   ShelfStatus _shelf = ShelfStatus.tbr;
 
@@ -76,7 +78,11 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
     if (_supportsLiveCamera) {
       _scannerController = MobileScannerController(
         detectionSpeed: DetectionSpeed.noDuplicates,
-        formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA],
+        formats: const [
+          BarcodeFormat.ean13,
+          BarcodeFormat.ean8,
+          BarcodeFormat.upcA,
+        ],
       );
     }
   }
@@ -114,7 +120,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
       _isLookingUp = false;
       _matchedBook = match;
       _lookupMessage = match == null
-          ? 'Not found on ${store.metadataProviderName} (or offline). Tap "Fill Manually" to save it with ISBN $cleaned.'
+          ? 'Not found on ${store.metadataProviderName} (or offline). Select Fill manually to save it with ISBN $cleaned.'
           : null;
     });
   }
@@ -138,40 +144,45 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        20,
-        4,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
+        FolioSpace.pageX,
+        FolioSpace.s1,
+        FolioSpace.pageX,
+        MediaQuery.of(context).viewInsets.bottom + FolioSpace.s6,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Add to Library',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  icon: Icon(Icons.qr_code_scanner_rounded, size: 18),
-                  label: Text('Scan ISBN'),
+      child: FolioPageFrame(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Add to library',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: FolioSpace.s3),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 0,
+                      icon: Icon(Icons.qr_code_scanner_rounded, size: 17),
+                      label: Text('Scan ISBN'),
+                    ),
+                    ButtonSegment(
+                      value: 1,
+                      icon: Icon(Icons.edit_note_rounded, size: 17),
+                      label: Text('Manual entry'),
+                    ),
+                  ],
+                  selected: {_tab},
+                  onSelectionChanged: (s) => setState(() => _tab = s.first),
                 ),
-                ButtonSegment(
-                  value: 1,
-                  icon: Icon(Icons.edit_note_rounded, size: 18),
-                  label: Text('Manual Entry'),
-                ),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (s) => setState(() => _tab = s.first),
-            ),
-            const SizedBox(height: 16),
-            if (_tab == 0) _buildScannerTab(c) else _buildManualTab(c),
-          ],
+              ),
+              const SizedBox(height: FolioSpace.s4),
+              if (_tab == 0) _buildScannerTab(c) else _buildManualTab(c),
+            ],
+          ),
         ),
       ),
     );
@@ -182,7 +193,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(FolioRadius.card),
           child: Container(
             width: double.infinity,
             height: 196,
@@ -198,22 +209,23 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                     errorBuilder: (context, error) {
                       return Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(FolioSpace.s4),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Icon(
                                 Icons.videocam_off_outlined,
                                 color: Colors.white70,
-                                size: 30,
+                                size: 28,
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: FolioSpace.s2),
                               Text(
-                                'Camera unavailable (${error.errorCode.name}).\nType an ISBN below or use Manual Entry.',
+                                'Camera unavailable (${error.errorCode.name}).\nEnter an ISBN below or use Manual entry.',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12.5,
+                                  height: 1.4,
                                 ),
                               ),
                             ],
@@ -224,10 +236,17 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                   )
                 else
                   const Center(
-                    child: Text(
-                      'Live camera scanner works on Android & iOS.\nEnter an ISBN-13 below on Web.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                    child: Padding(
+                      padding: EdgeInsets.all(FolioSpace.s4),
+                      child: Text(
+                        'Live camera scanning runs on Android and iOS.\nEnter an ISBN-13 below on web.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
                     ),
                   ),
                 IgnorePointer(
@@ -236,10 +255,11 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                       width: 220,
                       height: 100,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius:
+                            BorderRadius.circular(FolioRadius.control),
                         border: Border.all(
-                          color: const Color(0xFFE5B55C).withValues(alpha: 0.9),
-                          width: 2,
+                          color: Colors.white.withValues(alpha: 0.72),
+                          width: 1.5,
                         ),
                       ),
                     ),
@@ -247,15 +267,19 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                 ),
                 if (_supportsLiveCamera && _scannerController != null)
                   Positioned(
-                    top: 8,
-                    right: 8,
+                    top: FolioSpace.s2,
+                    right: FolioSpace.s2,
                     child: IconButton.filledTonal(
+                      tooltip: _torchOn ? 'Turn off flash' : 'Turn on flash',
                       style: IconButton.styleFrom(
                         backgroundColor: Colors.black54,
                         foregroundColor: Colors.white,
+                        minimumSize: const Size(44, 44),
                       ),
                       icon: Icon(
-                        _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                        _torchOn
+                            ? Icons.flash_on_rounded
+                            : Icons.flash_off_rounded,
                         size: 19,
                       ),
                       onPressed: () async {
@@ -268,37 +292,32 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: FolioSpace.s3),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _isbnController,
                 keyboardType: TextInputType.number,
+                style: const TextStyle(fontFeatures: FolioTheme.tabular),
                 decoration: const InputDecoration(
-                  labelText: 'Or type ISBN-10 / ISBN-13',
+                  labelText: 'ISBN-10 or ISBN-13',
                   hintText: '9781635575637',
                 ),
                 onSubmitted: _runLookup,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: FolioSpace.s2),
             FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: c.forest,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: _isLookingUp ? null : () => _runLookup(_isbnController.text),
+              onPressed:
+                  _isLookingUp ? null : () => _runLookup(_isbnController.text),
               child: _isLookingUp
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onPrimary,
                       ),
                     )
                   : const Text('Lookup'),
@@ -306,29 +325,33 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
           ],
         ),
         if (_lookupMessage != null) ...[
-          const SizedBox(height: 12),
-          Text(_lookupMessage!, style: TextStyle(color: c.terracotta, fontSize: 13)),
-          const SizedBox(height: 8),
+          const SizedBox(height: FolioSpace.s3),
+          Text(
+            _lookupMessage!,
+            style: TextStyle(color: c.danger, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: FolioSpace.s1),
           TextButton.icon(
             onPressed: () => setState(() => _tab = 1),
             icon: const Icon(Icons.edit_note_rounded, size: 17),
-            label: const Text('Fill Manually'),
+            label: const Text('Fill manually'),
           ),
         ],
         if (_matchedBook != null) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: FolioSpace.s4),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(FolioSpace.s3),
             decoration: BoxDecoration(
               color: c.surfaceMuted,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(FolioRadius.card),
+              border: Border.all(color: c.divider),
             ),
             child: Column(
               children: [
                 Row(
                   children: [
                     BookCover(book: _matchedBook!, width: 58, height: 86),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: FolioSpace.s3),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,21 +362,27 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             _matchedBook!.author,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: FolioSpace.s1),
                           Text(
                             '${_matchedBook!.lengthSummary} · ${_matchedBook!.publicationYear}',
-                            style: TextStyle(fontSize: 11.5, color: c.inkMuted),
+                            style: FolioTheme.figureStyle(
+                              color: c.inkMuted,
+                              size: 12,
+                              weight: FontWeight.w400,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: FolioSpace.s2),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.forest),
                       onPressed: () {
                         final matched = _matchedBook!;
                         Navigator.of(context).pop();
@@ -363,7 +392,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: FolioSpace.s1),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
@@ -386,34 +415,44 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
       children: [
         TextField(
           controller: _titleController,
-          decoration: const InputDecoration(
-            labelText: 'Title *',
-            hintText: 'e.g., Circe',
+          decoration: InputDecoration(
+            labelText: 'Title',
+            hintText: 'Circe',
+            errorText: _titleError,
           ),
+          onChanged: (_) {
+            if (_titleError != null) setState(() => _titleError = null);
+          },
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: FolioSpace.s3),
         TextField(
           controller: _authorController,
-          decoration: const InputDecoration(
-            labelText: 'Author *',
-            hintText: 'e.g., Madeline Miller',
+          decoration: InputDecoration(
+            labelText: 'Author',
+            hintText: 'Madeline Miller',
+            errorText: _authorError,
           ),
+          onChanged: (_) {
+            if (_authorError != null) setState(() => _authorError = null);
+          },
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: FolioSpace.s3),
         TextField(
           controller: _isbnController,
           keyboardType: TextInputType.number,
+          style: const TextStyle(fontFeatures: FolioTheme.tabular),
           decoration: const InputDecoration(
-            labelText: 'ISBN (optional — auto-fetches cover from Open Library)',
+            labelText: 'ISBN (optional)',
             hintText: '9780316556347',
+            helperText: 'Used to fetch a cover from Open Library',
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: FolioSpace.s3),
         CoverPickerField(
           previewBook: Book(
             id: '_preview',
             title: _titleController.text.trim().isEmpty
-                ? 'New Book'
+                ? 'New book'
                 : _titleController.text.trim(),
             author: _authorController.text.trim().isEmpty
                 ? 'Author'
@@ -445,34 +484,35 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             _coverUrlController.text = next ?? '';
           }),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: FolioSpace.s4),
         Text('Format', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
+        const SizedBox(height: FolioSpace.s2),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: FolioSpace.s2,
+          runSpacing: FolioSpace.s2,
           children: BookFormat.values.map((f) {
             return ChoiceChip(
-              avatar: Icon(f.icon, size: 15),
+              avatar: Icon(f.icon, size: 16),
               label: Text(f.label),
               selected: _format == f,
               onSelected: (_) => setState(() => _format = f),
             );
           }).toList(),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: FolioSpace.s3),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _unitsController,
                 keyboardType: TextInputType.number,
+                style: const TextStyle(fontFeatures: FolioTheme.tabular),
                 decoration: InputDecoration(
                   labelText: 'Total ${_format.unitLabel}',
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: FolioSpace.s3),
             Expanded(
               child: DropdownButtonFormField<ShelfStatus>(
                 initialValue: _shelf,
@@ -492,7 +532,7 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: FolioSpace.s3),
         TextField(
           controller: _synopsisController,
           maxLines: 2,
@@ -500,50 +540,43 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
             labelText: 'Notes or synopsis (optional)',
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: FolioSpace.s4),
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: c.forest,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            onPressed: () {
-              final title = _titleController.text.trim();
-              final author = _authorController.text.trim();
-              if (title.isEmpty || author.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Please enter both a title and author.'),
-                  ),
-                );
-                return;
-              }
-              final total = int.tryParse(_unitsController.text.trim()) ?? 300;
-              FolioScope.of(context).addCustomBook(
-                title: title,
-                author: author,
-                isbn: _isbnController.text,
-                format: _format,
-                totalUnits: total,
-                shelf: _shelf,
-                coverUrl: _coverUrlController.text.trim().isEmpty
-                    ? null
-                    : _coverUrlController.text.trim(),
-                synopsis: _synopsisController.text,
-              );
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Added "$title" to ${_shelf.label}.')),
-              );
-            },
-            child: const Text('Add Book'),
+            onPressed: _submitManualBook,
+            child: const Text('Add book'),
           ),
         ),
       ],
+    );
+  }
+
+  void _submitManualBook() {
+    final title = _titleController.text.trim();
+    final author = _authorController.text.trim();
+    setState(() {
+      _titleError = title.isEmpty ? 'Enter a title' : null;
+      _authorError = author.isEmpty ? 'Enter an author' : null;
+    });
+    if (title.isEmpty || author.isEmpty) return;
+
+    final total = int.tryParse(_unitsController.text.trim()) ?? 300;
+    FolioScope.of(context).addCustomBook(
+      title: title,
+      author: author,
+      isbn: _isbnController.text,
+      format: _format,
+      totalUnits: total,
+      shelf: _shelf,
+      coverUrl: _coverUrlController.text.trim().isEmpty
+          ? null
+          : _coverUrlController.text.trim(),
+      synopsis: _synopsisController.text,
+    );
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Added "$title" to ${_shelf.label}.')),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/folio_theme.dart';
 import 'discover_screen.dart';
 import 'journal_screen.dart';
 import 'library_screen.dart';
@@ -34,6 +35,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.folio;
     final isWide = MediaQuery.sizeOf(context).width >= 760;
 
     if (isWide) {
@@ -43,7 +45,12 @@ class _HomeShellState extends State<HomeShell> {
             NavigationRail(
               selectedIndex: _index,
               labelType: NavigationRailLabelType.all,
+              minWidth: 76,
               onDestinationSelected: (i) => setState(() => _index = i),
+              leading: const Padding(
+                padding: EdgeInsets.only(top: 12, bottom: 20),
+                child: BookmarkTick(width: 3, height: 24),
+              ),
               destinations: _destinations
                   .map(
                     (d) => NavigationRailDestination(
@@ -54,7 +61,7 @@ class _HomeShellState extends State<HomeShell> {
                   )
                   .toList(),
             ),
-            const VerticalDivider(width: 1),
+            VerticalDivider(width: 1, thickness: 1, color: c.divider),
             Expanded(
               child: IndexedStack(index: _index, children: _screens),
             ),
@@ -65,18 +72,23 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       body: IndexedStack(index: _index, children: _screens),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: _destinations
-            .map(
-              (d) => NavigationDestination(
-                icon: Icon(d.icon),
-                selectedIcon: Icon(d.selected),
-                label: d.label,
-              ),
-            )
-            .toList(),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: c.divider, width: 1)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          destinations: _destinations
+              .map(
+                (d) => NavigationDestination(
+                  icon: Icon(d.icon),
+                  selectedIcon: Icon(d.selected),
+                  label: d.label,
+                ),
+              )
+              .toList(),
+        ),
       ),
     );
   }

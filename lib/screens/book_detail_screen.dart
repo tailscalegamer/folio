@@ -48,515 +48,519 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               onPressed: () => showEditBookSheet(context, book),
             ),
           IconButton(
-            tooltip: 'Add Quote or Note',
+            tooltip: 'Add quote or note',
             icon: const Icon(Icons.format_quote_rounded),
             onPressed: () => _showAddQuoteDialog(context, book),
           ),
           IconButton(
-            tooltip: 'Write Review',
+            tooltip: 'Write review',
             icon: const Icon(Icons.rate_review_outlined),
             onPressed: () => _showAddReviewSheet(context, book),
           ),
           if (inLibrary)
             IconButton(
               tooltip: 'Remove from library',
-              icon: const Icon(Icons.delete_outline_rounded),
+              icon: Icon(Icons.delete_outline_rounded, color: c.inkSecondary),
               onPressed: () {
                 store.removeFromLibrary(book.id);
                 Navigator.of(context).pop();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Removed "${book.title}" from library.')),
+                  SnackBar(content: Text('Removed "${book.title}"')),
                 );
               },
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
-        children: [
-          // Hero header
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: inLibrary ? () => showEditBookSheet(context, book) : null,
-                child: Stack(
-                  children: [
-                    BookCover(book: book, width: 122, height: 182),
-                    if (inLibrary)
-                      Positioned(
-                        left: 6,
-                        bottom: 6,
-                        child: Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: const Icon(
-                            Icons.photo_camera_outlined,
-                            size: 13,
-                            color: Color(0xFFFFF8EC),
+      body: FolioPageFrame(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          children: [
+            // Hero header
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(FolioRadius.sm),
+                  onTap: inLibrary ? () => showEditBookSheet(context, book) : null,
+                  child: Stack(
+                    children: [
+                      BookCover(book: book, width: 120, height: 180),
+                      if (inLibrary)
+                        Positioned(
+                          left: 6,
+                          bottom: 6,
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC1A1917),
+                              borderRadius: BorderRadius.circular(FolioRadius.xs),
+                            ),
+                            child: const Icon(
+                              Icons.photo_camera_outlined,
+                              size: 12,
+                              color: Color(0xFFF6F5F1),
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.surfaceMuted,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(book.format.icon, size: 13, color: c.forest),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${book.format.label} · ${book.lengthSummary}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: c.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      book.title,
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${book.author} · ${book.publicationYear}',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    if (book.communityRating > 0) ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          StarRatingDisplay(rating: book.communityRating, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            book.communityRating.toStringAsFixed(1),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: c.ink,
-                              fontSize: 13,
-                            ),
-                          ),
-                          if (book.ratingsCount > 0)
-                            Text(
-                              ' (${book.ratingsCount})',
-                              style: TextStyle(color: c.inkMuted, fontSize: 12),
-                            ),
-                        ],
-                      ),
                     ],
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _MiniTag(label: book.pace.label, color: c.slate),
-                        if (book.genres.isNotEmpty)
-                          _MiniTag(label: book.genres.first, color: c.plum),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Shelf & Progress Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Shelf Status', style: Theme.of(context).textTheme.labelLarge),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: ShelfStatus.values.map((s) {
-                      final active = inLibrary && book.shelf == s;
-                      return ChoiceChip(
-                        avatar: Icon(s.icon, size: 15),
-                        label: Text(s.shortLabel),
-                        selected: active,
-                        onSelected: (_) {
-                          if (!inLibrary) {
-                            showAddToLibrarySheet(context, book);
-                          } else {
-                            store.moveShelf(book.id, s);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Moved "${book.title}" to ${s.label}.'),
-                              ),
-                            );
-                          }
-                        },
-                      );
-                    }).toList(),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        book.progressSummary,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: c.ink,
-                          fontSize: 13,
+                        '${book.format.label} · ${book.lengthSummary}',
+                        style: FolioTheme.figureStyle(
+                          color: c.inkMuted,
+                          size: 12,
+                          weight: FontWeight.w500,
                         ),
                       ),
+                      const SizedBox(height: 8),
                       Text(
-                        '${book.progressPercent}%',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: c.forest,
-                          fontSize: 13,
-                        ),
+                        book.title,
+                        style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: book.progress,
-                      minHeight: 8,
-                      backgroundColor: c.surfaceMuted,
-                      color: c.forest,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: c.forest,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: Icon(
-                            inLibrary
-                                ? Icons.trending_up_rounded
-                                : Icons.bookmark_add_outlined,
-                            size: 18,
-                          ),
-                          label: Text(
-                            inLibrary ? 'Update Progress' : 'Add & Pick Format',
-                          ),
-                          onPressed: () => inLibrary
-                              ? showUpdateProgressSheet(context, book)
-                              : showAddToLibrarySheet(context, book),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          side: BorderSide(color: c.divider),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: Icon(
-                          inLibrary ? Icons.edit_outlined : Icons.format_quote_rounded,
-                          size: 18,
-                        ),
-                        label: Text(inLibrary ? 'Edit' : 'Quote'),
-                        onPressed: () => inLibrary
-                            ? showEditBookSheet(context, book)
-                            : _showAddQuoteDialog(context, book),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 22),
-          Text('Synopsis', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Text(book.synopsis, style: Theme.of(context).textTheme.bodyLarge),
-
-          const SizedBox(height: 18),
-          Text('Moods & Tropes', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: [
-              ...book.moods.map(
-                (m) => _MiniTag(label: m, color: c.forest, filled: true),
-              ),
-              ...book.tropes.map(
-                (t) => _MiniTag(label: t, color: c.terracotta),
-              ),
-            ],
-          ),
-
-          // Expandable Content Warnings
-          const SizedBox(height: 18),
-          Card(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => setState(() => _warningsExpanded = !_warningsExpanded),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          book.contentWarnings.isEmpty
-                              ? Icons.verified_outlined
-                              : Icons.warning_amber_rounded,
-                          size: 18,
-                          color: book.contentWarnings.isEmpty
-                              ? c.forest
-                              : c.terracotta,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            book.contentWarnings.isEmpty
-                                ? 'No major content warnings reported'
-                                : 'Content Warnings (${book.contentWarnings.length})',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        if (book.contentWarnings.isNotEmpty)
-                          Icon(
-                            _warningsExpanded
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                            color: c.inkMuted,
-                          ),
-                      ],
-                    ),
-                    if (_warningsExpanded && book.contentWarnings.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 7,
-                        children: book.contentWarnings
-                            .map((w) => _MiniTag(label: w, color: c.terracotta))
-                            .toList(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Quotes & Notes
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Quotes & Notes (${quotes.length})',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              TextButton.icon(
-                onPressed: () => _showAddQuoteDialog(context, book),
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('Add'),
-              ),
-            ],
-          ),
-          if (quotes.isEmpty)
-            Text(
-              'Save your favorite passages or private thoughts from this book.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            )
-          else
-            ...quotes.map(
-              (q) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      if (book.originalTitle != null &&
+                          book.originalTitle!.isNotEmpty &&
+                          book.originalTitle != book.title) ...[
+                        const SizedBox(height: 4),
                         Text(
-                          '“${q.text}”',
-                          style: FolioTheme.editorialSerif.copyWith(
-                            fontSize: 15,
-                            fontStyle: FontStyle.italic,
-                            color: c.ink,
-                            height: 1.4,
-                          ),
+                          book.originalTitle!,
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
-                        if (q.personalNote.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(q.personalNote, style: Theme.of(context).textTheme.bodyMedium),
-                        ],
-                        const SizedBox(height: 10),
+                      ],
+                      const SizedBox(height: 4),
+                      Text(
+                        '${book.author} · ${book.publicationYear}',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontFeatures: FolioTheme.tabular,
+                            ),
+                      ),
+                      if (book.communityRating > 0) ...[
+                        const SizedBox(height: 12),
                         Row(
                           children: [
+                            StarRatingDisplay(rating: book.communityRating, size: 15),
+                            const SizedBox(width: 8),
                             Text(
-                              q.locationLabel,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: c.inkMuted,
+                              book.communityRating.toStringAsFixed(1),
+                              style: FolioTheme.figureStyle(
+                                color: c.ink,
+                                size: 13,
+                                weight: FontWeight.w500,
                               ),
                             ),
-                            if (q.isPrivate) ...[
-                              const SizedBox(width: 8),
-                              Icon(Icons.lock_outline_rounded, size: 13, color: c.inkMuted),
-                            ],
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: () => showQuoteCardSheet(
-                                context,
-                                quote: q,
-                                book: book,
+                            if (book.ratingsCount > 0)
+                              Text(
+                                ' (${book.ratingsCount})',
+                                style: FolioTheme.figureStyle(
+                                  color: c.inkMuted,
+                                  size: 12,
+                                  weight: FontWeight.w400,
+                                ),
                               ),
-                              icon: const Icon(Icons.ios_share_rounded, size: 15),
-                              label: const Text('Card'),
-                            ),
                           ],
                         ),
                       ],
-                    ),
+                      const SizedBox(height: 12),
+                      Text(
+                        [
+                          book.pace.label,
+                          if (book.genres.isNotEmpty) book.genres.first,
+                          if (book.sourceProvider != null) book.sourceProvider!,
+                        ].join(' · '),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
                   ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // Shelf & progress card
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Shelf status', style: Theme.of(context).textTheme.labelLarge),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: ShelfStatus.values.map((s) {
+                        final active = inLibrary && book.shelf == s;
+                        return ChoiceChip(
+                          avatar: Icon(s.icon, size: 16, color: active ? c.forest : c.inkMuted),
+                          label: Text(s.shortLabel),
+                          selected: active,
+                          onSelected: (_) {
+                            if (!inLibrary) {
+                              showAddToLibrarySheet(context, book);
+                            } else {
+                              store.moveShelf(book.id, s);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Moved to ${s.label}')),
+                              );
+                            }
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            book.progressSummary,
+                            style: FolioTheme.figureStyle(
+                              color: c.inkSecondary,
+                              size: 13,
+                              weight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${book.progressPercent}%',
+                          style: FolioTheme.figureStyle(
+                            color: c.forest,
+                            size: 13,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: book.progress,
+                        minHeight: 6,
+                        backgroundColor: c.surfaceMuted,
+                        color: c.forest,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            icon: Icon(
+                              inLibrary
+                                  ? Icons.trending_up_rounded
+                                  : Icons.bookmark_add_outlined,
+                              size: 18,
+                            ),
+                            label: Text(inLibrary ? 'Update progress' : 'Add to library'),
+                            onPressed: () => inLibrary
+                                ? showUpdateProgressSheet(context, book)
+                                : showAddToLibrarySheet(context, book),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        OutlinedButton.icon(
+                          icon: Icon(
+                            inLibrary ? Icons.edit_outlined : Icons.format_quote_rounded,
+                            size: 18,
+                          ),
+                          label: Text(inLibrary ? 'Edit' : 'Quote'),
+                          onPressed: () => inLibrary
+                              ? showEditBookSheet(context, book)
+                              : _showAddQuoteDialog(context, book),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
 
-          // Ratings & Reviews
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Your Rating & Reviews',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              TextButton.icon(
-                onPressed: () => _showAddReviewSheet(context, book),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Write'),
+            const SizedBox(height: 24),
+            Text('Synopsis', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(book.synopsis, style: Theme.of(context).textTheme.bodyLarge),
+
+            if (book.moods.isNotEmpty || book.tropes.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Text('Moods and tropes', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ...book.moods.map((m) => _QuietTag(label: m)),
+                  ...book.tropes.map((t) => _QuietTag(label: t)),
+                ],
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: HalfStarRatingPicker(
-                rating: book.userRating ?? 0,
-                onChanged: (r) => store.setBookRating(book.id, r),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          ...reviews.map((r) {
-            final hidden = r.containsSpoilers && !store.isSpoilerRevealed(r.id);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
+
+            // Expandable content warnings
+            const SizedBox(height: 20),
+            Card(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(FolioRadius.card),
+                onTap: () => setState(() => _warningsExpanded = !_warningsExpanded),
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Text(
-                            r.reviewerName,
-                            style: Theme.of(context).textTheme.titleMedium,
+                          Icon(
+                            book.contentWarnings.isEmpty
+                                ? Icons.verified_outlined
+                                : Icons.warning_amber_rounded,
+                            size: 18,
+                            color: book.contentWarnings.isEmpty
+                                ? c.inkMuted
+                                : c.terracotta,
                           ),
-                          const SizedBox(width: 8),
-                          StarRatingDisplay(rating: r.rating, size: 14),
-                          const Spacer(),
-                          if (r.containsSpoilers)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: c.terracotta.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'SPOILER',
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: c.terracotta,
-                                ),
-                              ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              book.contentWarnings.isEmpty
+                                  ? 'No content warnings listed'
+                                  : 'Content warnings (${book.contentWarnings.length})',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          if (book.contentWarnings.isNotEmpty)
+                            Icon(
+                              _warningsExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              color: c.inkMuted,
+                              size: 20,
                             ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      if (hidden)
-                        InkWell(
-                          onTap: () => store.toggleSpoilerReveal(r.id),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: c.surfaceMuted,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'This review contains spoilers — tap to reveal',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: c.inkMuted,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        Text(r.body, style: Theme.of(context).textTheme.bodyLarge),
+                      if (_warningsExpanded && book.contentWarnings.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: book.contentWarnings
+                              .map((w) => _QuietTag(label: w, warning: true))
+                              .toList(),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
-            );
-          }),
-          const SizedBox(height: 10),
-          Text(
-            'ISBN-13: ${book.isbn}',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 11.5),
-          ),
-        ],
+            ),
+
+            // Quotes & notes
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Text(
+                  'Quotes and notes',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${quotes.length}',
+                  style: FolioTheme.figureStyle(
+                    color: c.inkMuted,
+                    size: 13.5,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => _showAddQuoteDialog(context, book),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            if (quotes.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Save passages or private thoughts from this book',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              )
+            else
+              ...quotes.map(
+                (q) => Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          BookmarkTick(color: Color(book.coverPrimaryHex), height: 40),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '“${q.text}”',
+                                  style: FolioTheme.editorialSerif.copyWith(
+                                    fontSize: 15,
+                                    color: c.ink,
+                                    height: 1.45,
+                                  ),
+                                ),
+                                if (q.personalNote.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    q.personalNote,
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ],
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Text(
+                                      q.locationLabel,
+                                      style: FolioTheme.figureStyle(
+                                        color: c.inkMuted,
+                                        size: 12,
+                                        weight: FontWeight.w400,
+                                      ),
+                                    ),
+                                    if (q.isPrivate) ...[
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.lock_outline_rounded,
+                                        size: 14,
+                                        color: c.inkMuted,
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    TextButton.icon(
+                                      onPressed: () => showQuoteCardSheet(
+                                        context,
+                                        quote: q,
+                                        book: book,
+                                      ),
+                                      icon: const Icon(Icons.ios_share_rounded, size: 16),
+                                      label: const Text('Card'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Rating & reviews
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Text(
+                  'Your rating and reviews',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => _showAddReviewSheet(context, book),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Write'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: HalfStarRatingPicker(
+                  rating: book.userRating ?? 0,
+                  onChanged: (r) => store.setBookRating(book.id, r),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ...reviews.map((r) {
+              final hidden = r.containsSpoilers && !store.isSpoilerRevealed(r.id);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              r.reviewerName,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(width: 8),
+                            StarRatingDisplay(rating: r.rating, size: 14),
+                            const Spacer(),
+                            if (r.containsSpoilers)
+                              Text(
+                                'Spoiler',
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      color: c.terracotta,
+                                    ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (hidden)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(FolioRadius.control),
+                            onTap: () => store.toggleSpoilerReveal(r.id),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: c.surfaceMuted,
+                                borderRadius: BorderRadius.circular(FolioRadius.control),
+                              ),
+                              child: Text(
+                                'Spoiler hidden — tap to reveal',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: c.inkSecondary,
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Text(r.body, style: Theme.of(context).textTheme.bodyLarge),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+            if (book.isbn.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'ISBN ${book.isbn}',
+                style: FolioTheme.figureStyle(
+                  color: c.inkMuted,
+                  size: 12,
+                  weight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -566,13 +570,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     final locCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     bool isPrivate = false;
+    String? error;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        final c = ctx.folio;
         return StatefulBuilder(
           builder: (ctx, setModalState) => Padding(
             padding: EdgeInsets.fromLTRB(
@@ -586,46 +590,52 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Save Quote or Note', style: Theme.of(ctx).textTheme.headlineSmall),
-                  const SizedBox(height: 12),
+                  Text('Save quote or note', style: Theme.of(ctx).textTheme.headlineSmall),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: textCtrl,
                     maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Passage / Highlight',
-                      hintText: 'Paste or type a favorite line...',
+                    onChanged: (_) {
+                      if (error != null) setModalState(() => error = null);
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Passage',
+                      hintText: 'Type or paste a line',
+                      errorText: error,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: locCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Location (page, chapter, or timestamp)',
-                      hintText: 'e.g., p. 142',
+                      labelText: 'Location',
+                      hintText: 'p. 142',
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Personal reflection (optional)',
+                      labelText: 'Reflection (optional)',
                     ),
                   ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: isPrivate,
-                    activeThumbColor: c.forest,
-                    title: const Text('Keep private in my journal'),
+                    title: const Text('Keep private'),
                     onChanged: (v) => setModalState(() => isPrivate = v),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.forest),
                       onPressed: () {
-                        if (textCtrl.text.trim().isEmpty) return;
+                        if (textCtrl.text.trim().isEmpty) {
+                          setModalState(() => error = 'Enter a passage or note');
+                          return;
+                        }
                         FolioScope.of(context).addQuote(
                           bookId: book.id,
                           text: textCtrl.text,
@@ -636,7 +646,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         );
                         Navigator.pop(ctx);
                       },
-                      child: const Text('Save Highlight'),
+                      child: const Text('Save'),
                     ),
                   ),
                 ],
@@ -655,13 +665,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     double rating = book.userRating ?? 4.0;
     final bodyCtrl = TextEditingController();
     bool hasSpoilers = false;
+    String? error;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        final c = ctx.folio;
         return StatefulBuilder(
           builder: (ctx, setModalState) => Padding(
             padding: EdgeInsets.fromLTRB(
@@ -675,35 +685,41 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Write Review', style: Theme.of(ctx).textTheme.headlineSmall),
-                  const SizedBox(height: 12),
+                  Text('Write review', style: Theme.of(ctx).textTheme.headlineSmall),
+                  const SizedBox(height: 16),
                   HalfStarRatingPicker(
                     rating: rating,
                     onChanged: (r) => setModalState(() => rating = r),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: bodyCtrl,
                     maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Your thoughts',
-                      hintText: 'Share how it felt to read...',
+                    onChanged: (_) {
+                      if (error != null) setModalState(() => error = null);
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Thoughts',
+                      hintText: 'Write your notes on this book',
+                      errorText: error,
                     ),
                   ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: hasSpoilers,
-                    activeThumbColor: c.terracotta,
                     title: const Text('Contains spoilers'),
                     onChanged: (v) => setModalState(() => hasSpoilers = v),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: c.forest),
                       onPressed: () {
-                        if (bodyCtrl.text.trim().isEmpty) return;
+                        if (bodyCtrl.text.trim().isEmpty) {
+                          setModalState(() => error = 'Enter your review text');
+                          return;
+                        }
                         FolioScope.of(context).addReview(
                           bookId: book.id,
                           rating: rating,
@@ -713,10 +729,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         );
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Review posted to your feed!')),
+                          const SnackBar(content: Text('Review saved locally')),
                         );
                       },
-                      child: const Text('Post Review'),
+                      child: const Text('Save review'),
                     ),
                   ),
                 ],
@@ -730,32 +746,29 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   }
 }
 
-class _MiniTag extends StatelessWidget {
-  const _MiniTag({
-    required this.label,
-    required this.color,
-    this.filled = false,
-  });
+class _QuietTag extends StatelessWidget {
+  const _QuietTag({required this.label, this.warning = false});
 
   final String label;
-  final Color color;
-  final bool filled;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.folio;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: filled ? color.withValues(alpha: 0.14) : Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: filled ? 0.25 : 0.45)),
+        color: warning
+            ? c.terracotta.withValues(alpha: 0.1)
+            : c.surfaceMuted,
+        borderRadius: BorderRadius.circular(FolioRadius.control),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: warning ? c.terracotta : c.inkSecondary,
         ),
       ),
     );

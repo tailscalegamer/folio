@@ -143,8 +143,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // First launch shows Landing/Onboarding page
-    expect(find.text('FOLIO'), findsOneWidget);
-    expect(find.text('Get Started'), findsOneWidget);
+    expect(find.text('Folio'), findsOneWidget);
+    expect(find.text('Get started'), findsOneWidget);
 
     // Skip onboarding to enter fresh empty app
     await tester.tap(find.text('Skip'));
@@ -154,10 +154,10 @@ void main() {
     expect(find.text('Your bookshelf is empty'), findsOneWidget);
 
     // Open Profile from avatar button
-    await tester.tap(find.byTooltip('Profile & Settings').first);
+    await tester.tap(find.byTooltip('Profile').first);
     await tester.pumpAndSettle();
     expect(find.text('Profile'), findsOneWidget);
-    final apisFinder = find.text('APIs & Data');
+    final apisFinder = find.text('APIs and data');
     await tester.scrollUntilVisible(
       apisFinder,
       200,
@@ -175,7 +175,7 @@ void main() {
     // Stats starts at real zeros
     await tester.tap(find.text('Stats'));
     await tester.pumpAndSettle();
-    expect(find.text('0-Day Reading Streak'), findsOneWidget);
+    expect(find.text('0d streak'), findsOneWidget);
 
     // Social honestly shows no server connected yet, with opt-in preview switch
     await tester.tap(find.text('Social'));
@@ -183,7 +183,7 @@ void main() {
     expect(find.text('No server connected yet'), findsOneWidget);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
-    expect(find.text('Sample Feed Preview'), findsOneWidget);
+    expect(find.text('Sample feed preview'), findsOneWidget);
   });
 
   test('CompositeBookService ranks exact cover matches first and merges duplicates', () {

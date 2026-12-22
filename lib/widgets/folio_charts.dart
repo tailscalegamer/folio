@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/folio_theme.dart';
 
+/// Primary chart on Stats: muted horizontal gridlines, neutral bars, and ONE
+/// forest accent highlighting the peak month. Tabular figures throughout.
 class MonthlyBarChart extends StatelessWidget {
   const MonthlyBarChart({
     super.key,
     required this.values,
     this.labels = const ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'],
-    this.height = 170,
+    this.height = 192,
   });
 
   final List<double> values;
@@ -23,232 +25,201 @@ class MonthlyBarChart extends StatelessWidget {
 
     return SizedBox(
       height: height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: List.generate(values.length, (i) {
-          final ratio = maxVal <= 0 ? 0.04 : (values[i] / maxVal).clamp(0.05, 1.0);
-          final isPeak = i == peakIdx;
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (isPeak)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        values[i].round().toString(),
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: c.terracotta,
+      child: Stack(
+        children: [
+          // Subtle 3-step horizontal grid behind bars
+          Positioned.fill(
+            bottom: 24,
+            top: 20,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(
+                3,
+                (_) => Container(height: 1, color: c.divider),
+              ),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: List.generate(values.length, (i) {
+              final ratio =
+                  maxVal <= 0 ? 0.025 : (values[i] / maxVal).clamp(0.03, 1.0);
+              final isPeak = i == peakIdx;
+              return Expanded(
+                child: Tooltip(
+                  message: '${labels[i % labels.length]}: ${values[i].round()} pages eq.',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        SizedBox(
+                          height: 18,
+                          child: isPeak
+                              ? Text(
+                                  values[i].round().toString(),
+                                  style: FolioTheme.figureStyle(
+                                    color: c.forest,
+                                    size: 11,
+                                    weight: FontWeight.w500,
+                                  ),
+                                )
+                              : null,
                         ),
-                      ),
-                    ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: FractionallySizedBox(
-                        heightFactor: ratio,
-                        widthFactor: 0.78,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: maxVal <= 0
-                                ? c.surfaceMuted
-                                : (isPeak
-                                    ? c.terracotta
-                                    : c.forest.withValues(alpha: 0.78)),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(6),
-                              bottom: Radius.circular(2),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              heightFactor: ratio,
+                              widthFactor: 0.72,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: maxVal <= 0
+                                      ? c.surfaceMuted
+                                      : (isPeak
+                                          ? c.forest
+                                          : c.ink.withValues(alpha: 0.14)),
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(FolioRadius.xs),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 16,
+                          child: Text(
+                            labels[i % labels.length],
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: isPeak ? FontWeight.w600 : FontWeight.w400,
+                              color: isPeak ? c.ink : c.inkMuted,
+                              fontFeatures: FolioTheme.tabular,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    labels[i % labels.length],
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: isPeak ? FontWeight.w700 : FontWeight.w500,
-                      color: isPeak ? c.ink : c.inkMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
+                ),
+              );
+            }),
+          ),
+        ],
       ),
     );
   }
 }
 
-class DonutSegment {
-  const DonutSegment({
+class FormatSegment {
+  const FormatSegment({
     required this.label,
     required this.value,
     required this.color,
   });
 
   final String label;
-  final double value;
+  final int value;
   final Color color;
 }
 
-class DonutBreakdownChart extends StatelessWidget {
-  const DonutBreakdownChart({
-    super.key,
-    required this.segments,
-    this.centerTitle = '',
-    this.centerSubtitle = '',
-  });
+/// Compact stacked bar + accessible legend (distinct in kind & scale from the
+/// primary MonthlyBarChart so Stats maintains clear chart hierarchy).
+class StackedFormatBar extends StatelessWidget {
+  const StackedFormatBar({super.key, required this.segments});
 
-  final List<DonutSegment> segments;
-  final String centerTitle;
-  final String centerSubtitle;
+  final List<FormatSegment> segments;
 
   @override
   Widget build(BuildContext context) {
     final c = context.folio;
-    final total = segments.fold<double>(0, (sum, s) => sum + s.value);
+    final total = segments.fold<int>(0, (sum, s) => sum + s.value);
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 126,
-          height: 126,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CustomPaint(
-                size: const Size(126, 126),
-                painter: _DonutPainter(
-                  segments: segments,
-                  total: total == 0 ? 1 : total,
-                  trackColor: c.surfaceMuted,
-                ),
-              ),
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    centerTitle,
-                    style: FolioTheme.editorialSerif.copyWith(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: c.ink,
-                    ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(FolioRadius.xs),
+          child: SizedBox(
+            height: 12,
+            width: double.infinity,
+            child: total == 0
+                ? Container(color: c.surfaceMuted)
+                : Row(
+                    children: [
+                      for (int i = 0; i < segments.length; i++)
+                        if (segments[i].value > 0)
+                          Expanded(
+                            flex: segments[i].value,
+                            child: Container(
+                              margin: EdgeInsets.only(
+                                right: i < segments.length - 1 ? 2 : 0,
+                              ),
+                              color: segments[i].color,
+                            ),
+                          ),
+                    ],
                   ),
-                  if (centerSubtitle.isNotEmpty)
-                    Text(
-                      centerSubtitle,
-                      style: TextStyle(fontSize: 11, color: c.inkMuted),
-                    ),
-                ],
-              ),
-            ],
           ),
         ),
-        const SizedBox(width: 20),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: segments.map((seg) {
-              final pct = total == 0 ? 0 : (seg.value / total * 100).round();
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: seg.color,
-                        borderRadius: BorderRadius.circular(3),
+        const SizedBox(height: 16),
+        Column(
+          children: segments.map((seg) {
+            final pct = total == 0 ? 0 : (seg.value / total * 100).round();
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: seg.color,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      seg.label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w400,
+                        color: c.ink,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        seg.label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: c.ink,
-                        ),
+                  ),
+                  Text(
+                    '${seg.value}',
+                    style: FolioTheme.figureStyle(
+                      color: c.ink,
+                      size: 13.5,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 40,
+                    child: Text(
+                      '$pct%',
+                      textAlign: TextAlign.right,
+                      style: FolioTheme.figureStyle(
+                        color: c.inkMuted,
+                        size: 12.5,
+                        weight: FontWeight.w400,
                       ),
                     ),
-                    Text(
-                      '${seg.value.round()} ($pct%)',
-                      style: TextStyle(fontSize: 12.5, color: c.inkMuted),
-                    ),
-                  ],
-                ),
-              );
-            }).toList(),
-          ),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
         ),
       ],
     );
   }
-}
-
-class _DonutPainter extends CustomPainter {
-  _DonutPainter({
-    required this.segments,
-    required this.total,
-    required this.trackColor,
-  });
-
-  final List<DonutSegment> segments;
-  final double total;
-  final Color trackColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    const strokeWidth = 17.0;
-    final radius = (size.width - strokeWidth) / 2;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth,
-    );
-
-    double startAngle = -math.pi / 2;
-    const gap = 0.06;
-    for (final seg in segments) {
-      if (seg.value <= 0) continue;
-      final sweep = (seg.value / total) * 2 * math.pi;
-      final drawSweep = math.max(0.02, sweep - gap);
-      canvas.drawArc(
-        rect,
-        startAngle + gap / 2,
-        drawSweep,
-        false,
-        Paint()
-          ..color = seg.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth
-          ..strokeCap = StrokeCap.butt,
-      );
-      startAngle += sweep;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DonutPainter oldDelegate) =>
-      oldDelegate.total != total;
 }
 
 class StreakHeatmap extends StatelessWidget {
@@ -264,44 +235,71 @@ class StreakHeatmap extends StatelessWidget {
 
     Color cellColor(int mins) {
       if (mins <= 0) return c.surfaceMuted;
-      if (mins < 25) return c.forest.withValues(alpha: 0.28);
-      if (mins < 45) return c.forest.withValues(alpha: 0.54);
-      if (mins < 60) return c.forest.withValues(alpha: 0.78);
+      if (mins < 25) return c.forest.withValues(alpha: 0.25);
+      if (mins < 45) return c.forest.withValues(alpha: 0.50);
+      if (mins < 60) return c.forest.withValues(alpha: 0.75);
       return c.forest;
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final spacing = 5.0;
-        final cellSize =
-            ((constraints.maxWidth - (columns - 1) * spacing) / columns)
-                .clamp(12.0, 28.0);
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: List.generate(columns, (col) {
-            return Column(
-              children: List.generate(rows, (row) {
-                final idx = col * rows + row;
-                final mins = idx < dailyMinutes.length ? dailyMinutes[idx] : 0;
-                return Padding(
-                  padding: EdgeInsets.only(bottom: row < rows - 1 ? spacing : 0),
-                  child: Tooltip(
-                    message: mins == 0 ? 'Rest day' : '$mins min read',
-                    child: Container(
-                      width: cellSize,
-                      height: cellSize,
-                      decoration: BoxDecoration(
-                        color: cellColor(mins),
-                        borderRadius: BorderRadius.circular(4),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 4.0;
+            final cellSize =
+                ((constraints.maxWidth - (columns - 1) * spacing) / columns)
+                    .clamp(12.0, 28.0);
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(columns, (col) {
+                return Column(
+                  children: List.generate(rows, (row) {
+                    final idx = col * rows + row;
+                    final mins = idx < dailyMinutes.length ? dailyMinutes[idx] : 0;
+                    return Padding(
+                      padding: EdgeInsets.only(bottom: row < rows - 1 ? spacing : 0),
+                      child: Tooltip(
+                        message: mins == 0 ? 'Rest day' : '$mins min read',
+                        child: Container(
+                          width: cellSize,
+                          height: cellSize,
+                          decoration: BoxDecoration(
+                            color: cellColor(mins),
+                            borderRadius: BorderRadius.circular(FolioRadius.xs),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 );
               }),
             );
-          }),
-        );
-      },
+          },
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Text('Less', style: Theme.of(context).textTheme.labelSmall),
+            const SizedBox(width: 6),
+            for (final alpha in [0.0, 0.25, 0.5, 0.75, 1.0])
+              Container(
+                width: 10,
+                height: 10,
+                margin: const EdgeInsets.only(right: 3),
+                decoration: BoxDecoration(
+                  color: alpha == 0.0
+                      ? c.surfaceMuted
+                      : c.forest.withValues(alpha: alpha),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            const SizedBox(width: 3),
+            Text('More', style: Theme.of(context).textTheme.labelSmall),
+          ],
+        ),
+      ],
     );
   }
 }

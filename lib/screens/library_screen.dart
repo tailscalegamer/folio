@@ -43,307 +43,302 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Folio', style: Theme.of(context).textTheme.displaySmall),
-                          Text(
-                            store.libraryBooks.isEmpty
-                                ? 'Your personal library'
-                                : '${store.libraryBooks.length} ${store.libraryBooks.length == 1 ? 'book' : 'books'} saved locally',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (store.streakDays > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        margin: const EdgeInsets.only(right: 4),
-                        decoration: BoxDecoration(
-                          color: c.terracotta.withValues(alpha: 0.13),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
+        child: FolioPageFrame(
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.local_fire_department_rounded,
-                              size: 15,
-                              color: c.terracotta,
-                            ),
-                            const SizedBox(width: 3),
+                            Text('Folio', style: Theme.of(context).textTheme.displaySmall),
+                            const SizedBox(height: 2),
                             Text(
-                              '${store.streakDays}d',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
-                                color: c.terracotta,
-                              ),
+                              store.libraryBooks.isEmpty
+                                  ? 'Personal library'
+                                  : '${store.libraryBooks.length} ${store.libraryBooks.length == 1 ? 'book' : 'books'} saved locally',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    fontFeatures: FolioTheme.tabular,
+                                  ),
                             ),
                           ],
                         ),
                       ),
-                    IconButton(
-                      tooltip: 'Scan ISBN',
-                      icon: const Icon(Icons.qr_code_scanner_rounded),
-                      onPressed: () => showAddBookOrScanSheet(context, initialTab: 0),
-                    ),
-                    const ProfileAvatarButton(),
-                  ],
-                ),
-              ),
-            ),
-
-            // Annual Reading Goal card
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        ProgressRing(
-                          progress: goalProgress,
-                          color: c.forest,
-                          size: 58,
-                          strokeWidth: 7,
+                      if (store.streakDays > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
                           child: Text(
-                            '${(goalProgress * 100).round()}%',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: c.ink,
+                            '${store.streakDays}d streak',
+                            style: FolioTheme.figureStyle(
+                              color: c.forest,
+                              size: 13,
+                              weight: FontWeight.w500,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${DateTime.now().year} Reading Goal',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                store.finishedCountThisYear == 0
-                                    ? '0 of ${store.annualGoal} books finished — add your first!'
-                                    : '${store.finishedCountThisYear} of ${store.annualGoal} books finished',
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      IconButton(
+                        tooltip: 'Scan ISBN',
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        onPressed: () =>
+                            showAddBookOrScanSheet(context, initialTab: 0),
+                      ),
+                      const ProfileAvatarButton(),
+                    ],
                   ),
                 ),
               ),
-            ),
 
-            // Empty Library State
-            if (store.libraryBooks.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
+              // Annual reading goal card
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 96),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: c.surfaceMuted,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.menu_book_outlined,
-                          size: 32,
-                          color: c.forest,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Your bookshelf is empty',
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Scan a book’s ISBN barcode, search Open Library for real covers and metadata, or add any book manually.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        alignment: WrapAlignment.center,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
                         children: [
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(backgroundColor: c.forest),
-                            icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                            label: const Text('Scan Barcode'),
-                            onPressed: () =>
-                                showAddBookOrScanSheet(context, initialTab: 0),
+                          ProgressRing(
+                            progress: goalProgress,
+                            color: c.forest,
+                            size: 56,
+                            strokeWidth: 5,
+                            child: Text(
+                              '${(goalProgress * 100).round()}%',
+                              style: FolioTheme.figureStyle(
+                                color: c.ink,
+                                size: 12.5,
+                                weight: FontWeight.w500,
+                              ),
+                            ),
                           ),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.edit_note_rounded, size: 18),
-                            label: const Text('Add Manually'),
-                            onPressed: () =>
-                                showAddBookOrScanSheet(context, initialTab: 1),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${DateTime.now().year} reading goal',
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  store.finishedCountThisYear == 0
+                                      ? '0 of ${store.annualGoal} books finished'
+                                      : '${store.finishedCountThisYear} of ${store.annualGoal} books finished',
+                                  style: FolioTheme.figureStyle(
+                                    color: c.inkMuted,
+                                    size: 13.5,
+                                    weight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              )
-            else ...[
-              if (currentlyReading.isNotEmpty) ...[
-                SliverToBoxAdapter(
+              ),
+
+              // Empty library state
+              if (store.libraryBooks.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 96),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        Icon(
+                          Icons.menu_book_outlined,
+                          size: 28,
+                          color: c.inkMuted,
+                        ),
+                        const SizedBox(height: 16),
                         Text(
-                          'Currently Reading',
+                          'Your bookshelf is empty',
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
+                        const SizedBox(height: 8),
                         Text(
-                          '${currentlyReading.length} active',
+                          'Scan an ISBN barcode, search Open Library, AniList, or Google Books, or add a book manually.',
+                          textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
+                        const SizedBox(height: 24),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                              label: const Text('Scan barcode'),
+                              onPressed: () =>
+                                  showAddBookOrScanSheet(context, initialTab: 0),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.edit_note_rounded, size: 18),
+                              label: const Text('Add manually'),
+                              onPressed: () =>
+                                  showAddBookOrScanSheet(context, initialTab: 1),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+                if (currentlyReading.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Row(
+                        children: [
+                          const BookmarkTick(width: 3, height: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Currently reading',
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${currentlyReading.length}',
+                            style: FolioTheme.figureStyle(
+                              color: c.inkMuted,
+                              size: 13,
+                              weight: FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 176,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: currentlyReading.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) =>
+                            _CurrentlyReadingCard(book: currentlyReading[index]),
+                      ),
+                    ),
+                  ),
+                ],
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+                    child: Text(
+                      'Shelves',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(
+                              'All  ${store.libraryBooks.length}',
+                              style: const TextStyle(fontFeatures: FolioTheme.tabular),
+                            ),
+                            selected: _selectedShelf == null,
+                            onSelected: (_) => setState(() => _selectedShelf = null),
+                          ),
+                        ),
+                        ...ShelfStatus.values.map((s) {
+                          final count =
+                              store.libraryBooks.where((b) => b.shelf == s).length;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(
+                                '${s.shortLabel}  $count',
+                                style: const TextStyle(fontFeatures: FolioTheme.tabular),
+                              ),
+                              selected: _selectedShelf == s,
+                              onSelected: (_) => setState(
+                                () => _selectedShelf = _selectedShelf == s ? null : s,
+                              ),
+                            ),
+                          );
+                        }),
                       ],
                     ),
                   ),
                 ),
                 SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 184,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: currentlyReading.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 14),
-                      itemBuilder: (context, index) =>
-                          _CurrentlyReadingCard(book: currentlyReading[index]),
-                    ),
-                  ),
-                ),
-              ],
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-                  child: Text(
-                    'Your Shelves',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text('All (${store.libraryBooks.length})'),
-                          selected: _selectedShelf == null,
-                          onSelected: (_) => setState(() => _selectedShelf = null),
-                        ),
-                      ),
-                      ...ShelfStatus.values.map((s) {
-                        final count =
-                            store.libraryBooks.where((b) => b.shelf == s).length;
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    child: Row(
+                      children: BookFormat.values.map((f) {
+                        final active = _selectedFormat == f;
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text('${s.shortLabel} ($count)'),
-                            selected: _selectedShelf == s,
+                          child: FilterChip(
+                            avatar: Icon(
+                              f.icon,
+                              size: 16,
+                              color: active ? c.forest : c.inkMuted,
+                            ),
+                            label: Text(f.shortLabel),
+                            selected: active,
                             onSelected: (_) => setState(
-                              () => _selectedShelf = _selectedShelf == s ? null : s,
+                              () => _selectedFormat = active ? null : f,
                             ),
                           ),
                         );
-                      }),
-                    ],
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: Row(
-                    children: BookFormat.values.map((f) {
-                      final active = _selectedFormat == f;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: FilterChip(
-                          avatar: Icon(
-                            f.icon,
-                            size: 15,
-                            color: active ? c.forest : c.inkMuted,
-                          ),
-                          label: Text(f.shortLabel),
-                          selected: active,
-                          onSelected: (_) => setState(
-                            () => _selectedFormat = active ? null : f,
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-              if (filtered.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Center(
-                      child: Text(
-                        'No books on this shelf yet.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
+                      }).toList(),
                     ),
                   ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
-                  sliver: SliverList.separated(
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, i) => _LibraryBookTile(book: filtered[i]),
-                  ),
                 ),
+                if (filtered.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Center(
+                        child: Text(
+                          'No books on this shelf',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+                    sliver: SliverList.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, i) => _LibraryBookTile(book: filtered[i]),
+                    ),
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'library_add_fab',
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add / Scan'),
+        icon: const Icon(Icons.add_rounded, size: 18),
+        label: const Text('Add book'),
         onPressed: () => showAddBookOrScanSheet(context),
       ),
     );
@@ -362,48 +357,27 @@ class _CurrentlyReadingCard extends StatelessWidget {
       width: 288,
       child: Card(
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(FolioRadius.card),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => BookDetailScreen(bookId: book.id),
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             child: Row(
               children: [
                 BookCover(book: book, width: 92, height: 140),
-                const SizedBox(width: 14),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: c.surfaceMuted,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(book.format.icon, size: 11, color: c.forest),
-                            const SizedBox(width: 4),
-                            Text(
-                              book.format.shortLabel,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: c.ink,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Text(
+                        book.format.shortLabel,
+                        style: Theme.of(context).textTheme.labelSmall,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Text(
                         book.title,
                         maxLines: 2,
@@ -419,45 +393,48 @@ class _CurrentlyReadingCard extends StatelessWidget {
                       ),
                       const Spacer(),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(2),
                         child: LinearProgressIndicator(
                           value: book.progress,
-                          minHeight: 6,
+                          minHeight: 4,
                           backgroundColor: c.surfaceMuted,
                           color: c.forest,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
                           Expanded(
                             child: Text(
                               '${book.progressPercent}%',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: c.forest,
+                              style: FolioTheme.figureStyle(
+                                color: c.inkSecondary,
+                                size: 12.5,
+                                weight: FontWeight.w500,
                               ),
                             ),
                           ),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => showUpdateProgressSheet(context, book),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: c.forest,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'Log',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).colorScheme.onPrimary,
+                          Semantics(
+                            button: true,
+                            label: 'Log progress for ${book.title}',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(FolioRadius.control),
+                              onTap: () => showUpdateProgressSheet(context, book),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minWidth: 44,
+                                  minHeight: 36,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    'Log',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: c.forest,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -486,7 +463,7 @@ class _LibraryBookTile extends StatelessWidget {
     final c = context.folio;
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(FolioRadius.card),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => BookDetailScreen(bookId: book.id),
@@ -496,23 +473,17 @@ class _LibraryBookTile extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              BookCover(book: book, width: 62, height: 92, showFormatBadge: false),
-              const SizedBox(width: 14),
+              BookCover(book: book, width: 60, height: 90, showFormatBadge: false),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(book.format.icon, size: 13, color: c.forest),
-                        const SizedBox(width: 4),
                         Text(
                           '${book.format.shortLabel} · ${book.shelf.shortLabel}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: c.inkMuted,
-                          ),
+                          style: Theme.of(context).textTheme.labelSmall,
                         ),
                         const Spacer(),
                         if (book.userRating != null)
@@ -526,6 +497,7 @@ class _LibraryBookTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       book.author,
                       maxLines: 1,
@@ -539,10 +511,10 @@ class _LibraryBookTile extends StatelessWidget {
                         children: [
                           Expanded(
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(2),
                               child: LinearProgressIndicator(
                                 value: book.progress,
-                                minHeight: 5,
+                                minHeight: 4,
                                 backgroundColor: c.surfaceMuted,
                                 color: book.shelf == ShelfStatus.dnf
                                     ? c.inkMuted
@@ -553,10 +525,10 @@ class _LibraryBookTile extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             '${book.progressPercent}%',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
+                            style: FolioTheme.figureStyle(
                               color: c.inkMuted,
+                              size: 12,
+                              weight: FontWeight.w500,
                             ),
                           ),
                         ],
@@ -564,10 +536,10 @@ class _LibraryBookTile extends StatelessWidget {
                     else
                       Text(
                         book.lengthSummary,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                        style: FolioTheme.figureStyle(
                           color: c.inkMuted,
+                          size: 12.5,
+                          weight: FontWeight.w400,
                         ),
                       ),
                   ],
