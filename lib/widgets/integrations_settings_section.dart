@@ -40,10 +40,11 @@ class _IntegrationsSettingsSectionState
   Future<void> _loadCurrentVersion() async {
     final info = await AndroidNativeService.getAppVersionInfo();
     final name = info['versionName'] as String?;
-    final code = info['versionCode'] as int?;
+    final rawCode = (info['versionCode'] as int?) ?? 1;
+    final build = UpdateService.normalizeBuildNumber(rawCode);
     if (!mounted) return;
     setState(() {
-      _versionLabel = name != null ? 'v$name (build ${code ?? 1})' : 'v1.0.0';
+      _versionLabel = name != null ? 'v$name (build $build)' : 'v1.0.0';
     });
   }
 
@@ -283,6 +284,17 @@ class _IntegrationsSettingsSectionState
                           ),
                         ],
                       ),
+                      if (!_updateInfo!.signedWithReleaseKey) ...[
+                        const SizedBox(height: FolioSpace.s2),
+                        Text(
+                          'Debug-signed CI build: Android may block installing over a previous build until persistent release signing secrets are added on GitHub. Back up JSON before reinstalling.',
+                          style: TextStyle(
+                            color: c.inkMuted,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -632,18 +644,21 @@ class _IntegrationsSettingsSectionState
       _checkingUpdate = true;
       _updateMessage = 'Checking GitHub Releases...';
     });
-    final info = await UpdateService.checkForUpdates();
+    final result = await UpdateService.checkForUpdates();
     if (!mounted) return;
+    final info = result.info;
     setState(() {
       _checkingUpdate = false;
       _updateInfo = info;
       if (info == null) {
-        _updateMessage = 'Could not reach GitHub Releases. Try again later.';
+        _updateMessage =
+            result.error ?? 'Could not reach GitHub Releases. Try again later.';
       } else if (info.hasUpdate) {
         _updateMessage =
-            'Update available: ${info.latestVersion} (build ${info.latestBuild})';
+            'Update available: v${info.latestVersion} (build ${info.latestBuild})';
       } else {
-        _updateMessage = 'Up to date · ${_versionLabel ?? info.installedVersion}';
+        _updateMessage =
+            'Up to date · v${info.installedVersion} (build ${info.installedBuild})';
       }
     });
   }

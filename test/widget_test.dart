@@ -8,6 +8,7 @@ import 'package:folio/models/book.dart';
 import 'package:folio/services/book_api_service.dart';
 import 'package:folio/services/composite_book_service.dart';
 import 'package:folio/services/readest_import_service.dart';
+import 'package:folio/services/update_service.dart';
 import 'package:folio/state/folio_store.dart';
 import 'package:folio/widgets/awraqio_splash_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -328,6 +329,35 @@ readest_book_id: "hash_dune"
     expect(res.success, isTrue);
     expect(store.readestStatsForBook('readest_bk_001')?.totalMinutes, 60);
     expect(store.bookById('readest_bk_001')?.shelf, ShelfStatus.finished);
+  });
+
+  test('UpdateService normalizes split-per-ABI versionCode and compares semver', () {
+    // Flutter arm64-v8a adds +2000 to buildNumber (build 9 -> 2009, build 10 -> 2010).
+    expect(UpdateService.normalizeBuildNumber(2009), 9);
+    expect(UpdateService.normalizeBuildNumber(1009), 9);
+    expect(UpdateService.normalizeBuildNumber(10), 10);
+
+    const outdatedArm64 = AppUpdateInfo(
+      installedVersion: '1.0.9',
+      installedBuild: 9,
+      latestVersion: '1.0.10',
+      latestBuild: 10,
+      releaseUrl: UpdateService.releasesPageUrl,
+    );
+    expect(outdatedArm64.hasUpdate, isTrue);
+
+    const upToDate = AppUpdateInfo(
+      installedVersion: '1.0.10',
+      installedBuild: 10,
+      latestVersion: '1.0.10',
+      latestBuild: 10,
+      releaseUrl: UpdateService.releasesPageUrl,
+    );
+    expect(upToDate.hasUpdate, isFalse);
+
+    expect(UpdateService.compareSemver('1.0.10', '1.0.9'), greaterThan(0));
+    expect(UpdateService.compareSemver('1.0.9', '1.0.10'), lessThan(0));
+    expect(UpdateService.compareSemver('v1.0.10', '1.0.10'), 0);
   });
 
   test('CompositeBookService ranks exact cover matches first and merges duplicates', () {
