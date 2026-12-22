@@ -370,7 +370,14 @@ class _IntegrationsSettingsSectionState
           fallbackTitle: picked.name,
         );
         bundle = book != null
-            ? ReadestParseBundle(books: [book])
+            ? ReadestParseBundle(
+                books: [book],
+                notices: book.quotes.isEmpty
+                    ? const [
+                        'This .md file had 0 highlights under # Highlights — in Readest, push notes or check excluded highlight styles.',
+                      ]
+                    : const [],
+              )
             : const ReadestParseBundle(
                 notices: ['No Readest metadata found in that Markdown file.'],
               );
@@ -416,9 +423,21 @@ class _IntegrationsSettingsSectionState
         sourceLabel: sourceLabel,
       );
       if (mounted) {
+        final autoEnrich = res.success && store.booksNeedingMetadataCount > 0;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message)),
+          SnackBar(
+            content: Text(
+              autoEnrich
+                  ? '${res.message} Fetching best-fit covers automatically...'
+                  : res.message,
+            ),
+          ),
         );
+        if (autoEnrich) {
+          setState(() => _importing = false);
+          // Run automatically so imported books get title+author covers right away.
+          await _runEnrichMetadata(store);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -561,9 +580,20 @@ class _IntegrationsSettingsSectionState
     try {
       final res = await store.syncObsidianFolder();
       if (mounted) {
+        final autoEnrich = res.success && store.booksNeedingMetadataCount > 0;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message)),
+          SnackBar(
+            content: Text(
+              autoEnrich
+                  ? '${res.message} Fetching best-fit covers automatically...'
+                  : res.message,
+            ),
+          ),
         );
+        if (autoEnrich) {
+          setState(() => _syncingObsidian = false);
+          await _runEnrichMetadata(store);
+        }
       }
     } finally {
       if (mounted) setState(() => _syncingObsidian = false);

@@ -11,6 +11,7 @@ import 'package:folio/services/readest_import_service.dart';
 import 'package:folio/services/update_service.dart';
 import 'package:folio/state/folio_store.dart';
 import 'package:folio/widgets/awraqio_splash_screen.dart';
+import 'package:folio/widgets/folio_charts.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeMetadataService implements BookMetadataService {
@@ -510,4 +511,181 @@ progress: 40%
     expect(ranked.first.sourceProvider, contains('Open Library'));
     expect(ranked.first.sourceProvider, contains('Google Books'));
   });
+
+  testWidgets('MonthlyBarChart moves selection and readout when another month is tapped',
+      (WidgetTester tester) async {
+    int? lastSelected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: MonthlyBarChart(
+              values: const [0, 0, 0, 0, 0, 240, 120, 0, 0, 300, 1200, 80],
+              onMonthSelected: (idx) => lastSelected = idx,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Defaults to November peak month.
+    expect(find.text('Nov'), findsOneWidget);
+    expect(find.text('1200 pages eq.'), findsOneWidget);
+    expect(find.text('Peak month'), findsOneWidget);
+
+    // Tap June (index 5) column via its semantic label.
+    await tester.tap(find.bySemanticsLabel('Jun: 240 pages eq.'));
+    await tester.pumpAndSettle();
+
+    expect(lastSelected, 5);
+    expect(find.text('Jun'), findsOneWidget);
+    expect(find.text('240 pages eq.'), findsOneWidget);
+    expect(find.text('Peak: Nov (1200)'), findsOneWidget);
+  });
+
+  test('enrichLibraryMetadata picks best-fit title+author cover and merges synopsis',
+      () async {
+    expect(FolioStore.cleanAuthorForSearch('Tolstoy, Leo'), 'Leo Tolstoy');
+    expect(
+      FolioStore.cleanAuthorForSearch('Maxime J. Durand (Void Herald)'),
+      'Maxime J. Durand',
+    );
+
+    final store = FolioStore(metadataService: _EnrichFakeService());
+    final bundle = ReadestParseBundle(
+      books: [
+        const ParsedReadestBook(
+          externalId: 'readest_ivan',
+          title: 'The Death of Ivan Ilyich and Other Stories (Pevear Translation)',
+          author: 'Tolstoy, Leo',
+          progressFraction: 0.17,
+          source: 'Readest Backup',
+        ),
+      ],
+    );
+    await store.importReadestBundle(bundle, sourceLabel: 'Readest Backup');
+    expect(store.bookById('readest_ivan')!.coverUrl, isNull);
+
+    final res = await store.enrichLibraryMetadata();
+    expect(res.checked, 1);
+    expect(res.updated, 1);
+
+    final updated = store.bookById('readest_ivan')!;
+    expect(updated.coverUrl, 'https://covers.openlibrary.org/b/id/99999-M.jpg');
+    expect(updated.synopsis, contains('Ivan Ilyich Golovin'));
+  });
+
+  test('Obsidian note with empty # Highlights imports book progress with zero quotes',
+      () {
+    const emptyHighlightsMd = '''
+---
+title: "The Death of Ivan Ilyich and Other Stories (Richard Pevear & Larissa Volokhonsky Translation)"
+author: "Leo Tolstoy"
+cover: "[[b12bc56cd61d40928f710f3dfa799295.png]]"
+progress: 17
+readest_book_id: b12bc56cd61d40928f710f3dfa799295
+tags:
+  - readest
+---
+
+# Highlights
+''';
+    final parsed = ReadestImportService.parseObsidianMarkdown(emptyHighlightsMd);
+    expect(parsed, isNotNull);
+    expect(parsed!.title, contains('The Death of Ivan Ilyich'));
+    expect(parsed.author, 'Leo Tolstoy');
+    expect(parsed.progressFraction, closeTo(0.17, 0.001));
+    expect(parsed.coverUrl, isNull);
+    expect(parsed.quotes, isEmpty);
+  });
+}
+
+class _EnrichFakeService implements BookMetadataService {
+  @override
+  String get providerName => 'Fake Enrich';
+
+  @override
+  String get coversProviderName => 'Fake Covers';
+
+  @override
+  Future<Book?> fetchByIsbn(String isbn) async => null;
+
+  @override
+  Future<List<Book>> searchBooks(
+    String query, {
+    int limit = 16,
+    String? languageCode,
+    SearchMode mode = SearchMode.books,
+  }) async {
+    return const [
+      Book(
+        id: 'ol_exact_no_cover',
+        title: 'The Death of Ivan Ilyich and Other Stories',
+        author: 'Leo Tolstoy',
+        isbn: '',
+        format: BookFormat.physical,
+        shelf: ShelfStatus.tbr,
+        totalUnits: 320,
+        currentUnit: 0,
+        genres: ['Classics'],
+        moods: [],
+        tropes: [],
+        contentWarnings: [],
+        pace: ReadingPace.medium,
+        publicationYear: 1886,
+        synopsis:
+            'A masterpiece about Ivan Ilyich Golovin confronting mortality and truth.',
+        coverPrimaryHex: 0xFF2B5243,
+        coverAccentHex: 0xFFE5C896,
+        coverMotif: CoverMotif.arch,
+        sourceProvider: 'Open Library',
+      ),
+      Book(
+        id: 'ol_covered_match',
+        title: 'The Death of Ivan Ilyich',
+        author: 'Leo Tolstoy',
+        isbn: '9780307951335',
+        format: BookFormat.physical,
+        shelf: ShelfStatus.tbr,
+        totalUnits: 290,
+        currentUnit: 0,
+        genres: ['Classics'],
+        moods: [],
+        tropes: [],
+        contentWarnings: [],
+        pace: ReadingPace.medium,
+        publicationYear: 1886,
+        synopsis: 'Fetched live from Open Library.',
+        coverPrimaryHex: 0xFF3E4A6D,
+        coverAccentHex: 0xFFD9C3A3,
+        coverMotif: CoverMotif.orbit,
+        coverUrl: 'https://covers.openlibrary.org/b/id/99999-M.jpg',
+        sourceProvider: 'Open Library',
+      ),
+      Book(
+        id: 'ol_unrelated',
+        title: 'Modern Gardening Stories',
+        author: 'Someone Else',
+        isbn: '9780000000000',
+        format: BookFormat.physical,
+        shelf: ShelfStatus.tbr,
+        totalUnits: 200,
+        currentUnit: 0,
+        genres: ['Gardening'],
+        moods: [],
+        tropes: [],
+        contentWarnings: [],
+        pace: ReadingPace.medium,
+        publicationYear: 2020,
+        synopsis: 'Tips for backyard tomatoes.',
+        coverPrimaryHex: 0xFF354F5E,
+        coverAccentHex: 0xFFCAD2C5,
+        coverMotif: CoverMotif.arch,
+        coverUrl: 'https://covers.openlibrary.org/b/id/11111-M.jpg',
+        sourceProvider: 'Open Library',
+      ),
+    ];
+  }
 }

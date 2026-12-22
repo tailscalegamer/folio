@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../models/book.dart';
 import '../services/book_api_service.dart';
 import '../services/cover_image_service.dart';
+import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
 
 /// Reusable cover editor with live preview, gallery/camera photo pickers,
-/// Open Library ISBN auto-cover lookup, URL input, and fallback reset.
-class CoverPickerField extends StatelessWidget {
+/// automatic title+author best-fit cover match, Open Library ISBN lookup,
+/// URL input, and fallback reset.
+class CoverPickerField extends StatefulWidget {
   const CoverPickerField({
     super.key,
     required this.previewBook,
@@ -22,12 +24,61 @@ class CoverPickerField extends StatelessWidget {
   final String Function() isbnProvider;
   final ValueChanged<String?> onChanged;
 
+  @override
+  State<CoverPickerField> createState() => _CoverPickerFieldState();
+}
+
+class _CoverPickerFieldState extends State<CoverPickerField> {
+  bool _matching = false;
+
   bool get _isLocalDataUri =>
-      coverValue != null && coverValue!.startsWith('data:image/');
+      widget.coverValue != null &&
+      widget.coverValue!.startsWith('data:image/');
+
+  Future<void> _matchByTitleAuthor() async {
+    final title = widget.previewBook.title.trim();
+    if (title.isEmpty || title.toLowerCase() == 'new book') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a book title first.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _matching = true);
+    try {
+      final store = FolioScope.of(context);
+      final match = await store.findBestCoverAndMetadata(
+        title: title,
+        author: widget.previewBook.author,
+        isbn: widget.isbnProvider(),
+      );
+      if (!mounted) return;
+      final url = match?.coverUrl?.trim();
+      if (url != null && url.isNotEmpty) {
+        widget.onChanged(url);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Matched cover from "${match!.title}".'),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No cover found for that title and author.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _matching = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.folio;
+    final coverValue = widget.coverValue;
 
     return Card(
       color: c.surfaceMuted,
@@ -37,9 +88,9 @@ class CoverPickerField extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             BookCover(
-              book: previewBook.copyWith(
+              book: widget.previewBook.copyWith(
                 coverUrl: coverValue,
-                clearCoverUrl: coverValue == null || coverValue!.trim().isEmpty,
+                clearCoverUrl: coverValue == null || coverValue.trim().isEmpty,
               ),
               width: 68,
               height: 102,
@@ -60,6 +111,22 @@ class CoverPickerField extends StatelessWidget {
                     runSpacing: FolioSpace.s2,
                     children: [
                       ActionChip(
+                        avatar: _matching
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.auto_fix_high_outlined,
+                                size: 16,
+                              ),
+                        label: Text(_matching ? 'Matching...' : 'Match cover'),
+                        onPressed: _matching ? null : _matchByTitleAuthor,
+                      ),
+                      ActionChip(
                         avatar: const Icon(
                           Icons.photo_library_outlined,
                           size: 16,
@@ -68,7 +135,7 @@ class CoverPickerField extends StatelessWidget {
                         onPressed: () async {
                           final picked =
                               await CoverImageService.pickFromGallery();
-                          if (picked != null) onChanged(picked);
+                          if (picked != null) widget.onChanged(picked);
                         },
                       ),
                       if (CoverImageService.supportsCamera)
@@ -81,7 +148,7 @@ class CoverPickerField extends StatelessWidget {
                           onPressed: () async {
                             final picked =
                                 await CoverImageService.pickFromCamera();
-                            if (picked != null) onChanged(picked);
+                            if (picked != null) widget.onChanged(picked);
                           },
                         ),
                       ActionChip(
@@ -92,10 +159,10 @@ class CoverPickerField extends StatelessWidget {
                         label: const Text('ISBN'),
                         onPressed: () {
                           final url = OpenLibraryService.coverUrlFromIsbn(
-                            isbnProvider(),
+                            widget.isbnProvider(),
                           );
                           if (url != null) {
-                            onChanged(url);
+                            widget.onChanged(url);
                           } else {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -107,14 +174,14 @@ class CoverPickerField extends StatelessWidget {
                           }
                         },
                       ),
-                      if (coverValue != null && coverValue!.trim().isNotEmpty)
+                      if (coverValue != null && coverValue.trim().isNotEmpty)
                         ActionChip(
                           avatar: const Icon(
                             Icons.hide_image_outlined,
                             size: 16,
                           ),
                           label: const Text('Reset'),
-                          onPressed: () => onChanged(null),
+                          onPressed: () => widget.onChanged(null),
                         ),
                     ],
                   ),
@@ -171,7 +238,7 @@ class CoverPickerField extends StatelessWidget {
                         ),
                       ),
                       onChanged: (v) =>
-                          onChanged(v.trim().isEmpty ? null : v.trim()),
+                          widget.onChanged(v.trim().isEmpty ? null : v.trim()),
                     ),
                 ],
               ),

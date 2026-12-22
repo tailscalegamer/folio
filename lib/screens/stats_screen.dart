@@ -127,7 +127,7 @@ class StatsScreen extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         hasAnySessions
-                            ? 'Page-equivalents across all formats in $year'
+                            ? 'Page-equivalents in $year · tap a month to inspect'
                             : 'No reading sessions logged yet',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),

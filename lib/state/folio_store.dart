@@ -1171,8 +1171,17 @@ class FolioStore extends ChangeNotifier {
       );
     }
 
+    final totalParsedQuotes =
+        parsedBooks.fold<int>(0, (sum, b) => sum + b.quotes.length);
     final res = await importReadestBundle(
-      ReadestParseBundle(books: parsedBooks),
+      ReadestParseBundle(
+        books: parsedBooks,
+        notices: totalParsedQuotes == 0
+            ? const [
+                'Those .md files had 0 highlights under # Highlights — in Readest, push notes or check excluded highlight styles.',
+              ]
+            : const [],
+      ),
       sourceLabel: 'Obsidian',
     );
     if (res.success) {
@@ -1445,8 +1454,256 @@ class FolioStore extends ChangeNotifier {
     return missingCover || missingSynopsis;
   }
 
+  /// Normalizes author strings such as "Tolstoy, Leo" or
+  /// "Maxime J. Durand (Void Herald)" for catalog lookups.
+  static String cleanAuthorForSearch(String author) {
+    var cleaned = author
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
+        .replaceAll(RegExp(r'\s*\[[^\]]*\]'), '')
+        .trim();
+    if (cleaned.isEmpty ||
+        cleaned.toLowerCase() == 'unknown author' ||
+        cleaned.toLowerCase() == 'unknown') {
+      return '';
+    }
+    // Keep only the first author if multiple are listed via semicolons/slashes.
+    cleaned = cleaned.split(RegExp(r'\s*[;/]\s*')).first.trim();
+    // Convert "Last, First" into "First Last" when there is a single comma.
+    final commaParts = cleaned.split(',');
+    if (commaParts.length == 2) {
+      final first = commaParts[1].trim();
+      final last = commaParts[0].trim();
+      if (first.isNotEmpty && last.isNotEmpty) {
+        cleaned = '$first $last';
+      }
+    }
+    return cleaned.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  static bool _hasRealBookSynopsis(String synopsis) {
+    final s = synopsis.trim();
+    return s.isNotEmpty &&
+        !s.startsWith('Imported from ') &&
+        !s.startsWith('Added manually ') &&
+        !s.startsWith('Fetched live from ');
+  }
+
+  static bool _hasUsableCover(Book b) =>
+      b.coverUrl != null && b.coverUrl!.trim().isNotEmpty;
+
+  /// Picks the highest-scoring title+author match from [candidates], giving
+  /// strong preference to editions that actually include a cover image.
+  static Book? selectBestMetadataMatch(
+    List<Book> candidates, {
+    required String title,
+    String author = '',
+    bool requireCover = false,
+    bool requireSynopsis = false,
+  }) {
+    final cleanTitle = ReadestImportService.cleanTitleForSearch(title);
+    final normTitle = ReadestImportService.normalizeKey(
+      cleanTitle.isNotEmpty ? cleanTitle : title,
+    );
+    if (normTitle.isEmpty) return null;
+
+    final titleTokens = normTitle
+        .split(' ')
+        .where((t) => t.length > 1)
+        .toSet();
+    final cleanAuthor = cleanAuthorForSearch(author);
+    final normAuthor = ReadestImportService.normalizeKey(cleanAuthor);
+    final authorTokens = normAuthor
+        .split(' ')
+        .where((t) => t.length > 1)
+        .toSet();
+
+    Book? best;
+    double bestScore = -1;
+
+    for (final cand in candidates) {
+      final hasCover = _hasUsableCover(cand);
+      final hasSyn = _hasRealBookSynopsis(cand.synopsis);
+      if (requireCover && !hasCover) continue;
+      if (requireSynopsis && !hasSyn) continue;
+
+      final candCleanTitle =
+          ReadestImportService.cleanTitleForSearch(cand.title);
+      final ct = ReadestImportService.normalizeKey(
+        candCleanTitle.isNotEmpty ? candCleanTitle : cand.title,
+      );
+      if (ct.isEmpty) continue;
+      final candTitleTokens = ct.split(' ').where((t) => t.length > 1).toSet();
+
+      double titleScore = 0;
+      if (ct == normTitle) {
+        titleScore = 100;
+      } else if (ct.startsWith(normTitle) || normTitle.startsWith(ct)) {
+        titleScore = 72;
+      } else if (ct.contains(normTitle) || normTitle.contains(ct)) {
+        titleScore = 62;
+      } else if (titleTokens.isNotEmpty) {
+        final hits = titleTokens.where(candTitleTokens.contains).length;
+        if (hits > 0) {
+          titleScore = 58.0 * (hits / titleTokens.length);
+        }
+      }
+      // Require meaningful title match so unrelated covers never slip in.
+      if (titleScore < 40) continue;
+
+      double authorScore = 0;
+      if (authorTokens.isNotEmpty) {
+        final candNormAuthor =
+            ReadestImportService.normalizeKey(cleanAuthorForSearch(cand.author));
+        if (candNormAuthor.isNotEmpty) {
+          final candAuthorTokens =
+              candNormAuthor.split(' ').where((t) => t.length > 1).toSet();
+          final hits = authorTokens.where(candAuthorTokens.contains).length;
+          final lastMatch = authorTokens.last.length > 1 &&
+              candAuthorTokens.contains(authorTokens.last);
+          if (hits == authorTokens.length && authorTokens.isNotEmpty) {
+            authorScore = 60;
+          } else if (lastMatch || hits >= 2) {
+            authorScore = 48;
+          } else if (hits > 0) {
+            authorScore = 24;
+          } else {
+            authorScore = -25;
+          }
+        }
+      }
+
+      double total = titleScore + authorScore;
+      // Strongly prefer editions that carry a cover when title+author match.
+      if (hasCover) total += 35;
+      if (_hasRealBookSynopsis(cand.synopsis)) total += 8;
+      if (cand.isbn.replaceAll(RegExp(r'[^0-9Xx]'), '').length >= 10) {
+        total += 5;
+      }
+      total += CompositeBookService.scoreBook(
+            cand,
+            query: cleanAuthor.isNotEmpty ? '$cleanTitle $cleanAuthor' : cleanTitle,
+          ) *
+          0.12;
+
+      if (total > bestScore) {
+        bestScore = total;
+        best = cand;
+      }
+    }
+
+    return best;
+  }
+
+  Future<List<Book>> _fetchCandidatesForTitleAuthor({
+    required String title,
+    String author = '',
+    String isbn = '',
+  }) async {
+    final cleanTitle = ReadestImportService.cleanTitleForSearch(title);
+    final baseTitle = cleanTitle.isNotEmpty ? cleanTitle : title.trim();
+    final cleanAuthor = cleanAuthorForSearch(author);
+
+    final pool = <Book>[];
+    final seenIds = <String>{};
+
+    void addAll(List<Book> items) {
+      for (final item in items) {
+        if (seenIds.add(item.id)) pool.add(item);
+      }
+    }
+
+    Future<void> tryQuery(String q) async {
+      if (q.trim().isEmpty) return;
+      final res = await _metadataService.searchBooks(q.trim(), limit: 8);
+      addAll(res);
+    }
+
+    // 1. Primary query: title + author combo (best precision).
+    if (cleanAuthor.isNotEmpty) {
+      await tryQuery('$baseTitle $cleanAuthor');
+    }
+
+    // 2. Fallback: cleaned title alone when combo yielded no covered match.
+    if (selectBestMetadataMatch(
+          pool,
+          title: baseTitle,
+          author: cleanAuthor,
+          requireCover: true,
+        ) ==
+        null) {
+      await tryQuery(baseTitle);
+    }
+
+    // 3. Fallback: strip subtitle/collection suffix (e.g. "and Other Stories", ": ...").
+    if (selectBestMetadataMatch(
+          pool,
+          title: baseTitle,
+          author: cleanAuthor,
+          requireCover: true,
+        ) ==
+        null) {
+      final shortened = baseTitle
+          .replaceAll(RegExp(r'\s+and\s+other\s+stories.*$', caseSensitive: false), '')
+          .split(':')
+          .first
+          .trim();
+      if (shortened.isNotEmpty &&
+          shortened.toLowerCase() != baseTitle.toLowerCase() &&
+          shortened.split(' ').length >= 2) {
+        await tryQuery(
+          cleanAuthor.isNotEmpty ? '$shortened $cleanAuthor' : shortened,
+        );
+      }
+    }
+
+    // 4. Optional ISBN fallback if still no covered match.
+    final cleanIsbn = isbn.replaceAll(RegExp(r'[^0-9Xx]'), '');
+    if (cleanIsbn.length >= 10 &&
+        selectBestMetadataMatch(
+              pool,
+              title: baseTitle,
+              author: cleanAuthor,
+              requireCover: true,
+            ) ==
+            null) {
+      final byIsbn = await _metadataService.fetchByIsbn(cleanIsbn);
+      if (byIsbn != null) addAll([byIsbn]);
+    }
+
+    return pool;
+  }
+
+  /// Looks up the first best-fit cover and metadata matching [title] + [author]
+  /// (with optional [isbn] fallback). Used by CoverPickerField and bulk import.
+  Future<Book?> findBestCoverAndMetadata({
+    required String title,
+    String author = '',
+    String isbn = '',
+  }) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final pool = await _fetchCandidatesForTitleAuthor(
+        title: trimmed,
+        author: author,
+        isbn: isbn,
+      );
+      if (pool.isEmpty) return null;
+      return selectBestMetadataMatch(
+            pool,
+            title: trimmed,
+            author: author,
+            requireCover: true,
+          ) ??
+          selectBestMetadataMatch(pool, title: trimmed, author: author);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Fetches missing covers, synopses, ISBNs, and genres from Open Library,
-  /// AniList, and Google Books without touching shelf, progress, rating, or quotes.
+  /// AniList, and Google Books using title+author matching (preferring matches
+  /// with covers) without touching shelf, progress, rating, or quotes.
   Future<({int updated, int checked})> enrichLibraryMetadata({
     void Function(int done, int total)? onProgress,
   }) async {
@@ -1456,104 +1713,145 @@ class FolioStore extends ChangeNotifier {
     int updatedCount = 0;
     int done = 0;
     final nextBooks = List<Book>.from(_books);
+    const batchSize = 4;
 
-    for (final book in targets) {
-      done++;
-      onProgress?.call(done, targets.length);
-      try {
-        final cleanTitle = ReadestImportService.cleanTitleForSearch(book.title);
-        final query = cleanTitle.isNotEmpty ? cleanTitle : book.title;
-        final candidates = await _metadataService.searchBooks(query, limit: 6);
-        if (candidates.isEmpty) continue;
+    for (var start = 0; start < targets.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, targets.length);
+      final batch = targets.sublist(start, end);
+      bool batchUpdated = false;
 
-        final normTitle = ReadestImportService.normalizeKey(query);
-        final normAuthor = ReadestImportService.normalizeKey(book.author);
-
-        Book? best;
-        int bestScore = -1;
-        for (final cand in candidates) {
-          final ct = ReadestImportService.normalizeKey(
-            ReadestImportService.cleanTitleForSearch(cand.title),
-          );
-          final ca = ReadestImportService.normalizeKey(cand.author);
-          int score = 0;
-          if (ct == normTitle) {
-            score += 6;
-          } else if (ct.contains(normTitle) || normTitle.contains(ct)) {
-            score += 3;
-          }
-          if (normAuthor.isNotEmpty &&
-              normAuthor != 'unknown author' &&
-              ca.isNotEmpty) {
-            final lastWord = normAuthor.split(' ').last;
-            if (ca.contains(lastWord) || normAuthor.contains(ca.split(' ').last)) {
-              score += 4;
+      final results = await Future.wait(
+        batch.map((book) async {
+          try {
+            final pool = await _fetchCandidatesForTitleAuthor(
+              title: book.title,
+              author: book.author,
+              isbn: book.isbn,
+            );
+            if (pool.isEmpty) {
+              return (
+                bookId: book.id,
+                coverCand: null,
+                metaCand: null,
+                synCand: null,
+              );
             }
+            final coverCand = selectBestMetadataMatch(
+              pool,
+              title: book.title,
+              author: book.author,
+              requireCover: true,
+            );
+            final synCand = selectBestMetadataMatch(
+              pool,
+              title: book.title,
+              author: book.author,
+              requireSynopsis: true,
+            );
+            final metaCand = selectBestMetadataMatch(
+              pool,
+              title: book.title,
+              author: book.author,
+            );
+            return (
+              bookId: book.id,
+              coverCand: coverCand,
+              metaCand: metaCand,
+              synCand: synCand,
+            );
+          } catch (_) {
+            return (
+              bookId: book.id,
+              coverCand: null,
+              metaCand: null,
+              synCand: null,
+            );
           }
-          if (cand.coverUrl != null && cand.coverUrl!.isNotEmpty) score += 2;
-          if (cand.synopsis.trim().isNotEmpty &&
-              !cand.synopsis.startsWith('Fetched live from ')) {
-            score += 1;
-          }
-          if (score > bestScore && score >= 4) {
-            bestScore = score;
-            best = cand;
-          }
-        }
+        }),
+      );
 
-        if (best == null) continue;
-        final idx = nextBooks.indexWhere((b) => b.id == book.id);
+      for (final res in results) {
+        done++;
+        onProgress?.call(done, targets.length);
+
+        final bestCover = res.coverCand;
+        final bestSyn = res.synCand;
+        final bestMeta = res.metaCand ?? res.coverCand ?? res.synCand;
+        if (bestCover == null && bestMeta == null && bestSyn == null) continue;
+
+        final idx = nextBooks.indexWhere((b) => b.id == res.bookId);
         if (idx == -1) continue;
         final cur = nextBooks[idx];
-        final curMissingCover =
-            cur.coverUrl == null || cur.coverUrl!.trim().isEmpty;
-        final curMissingSyn = cur.synopsis.trim().isEmpty ||
-            cur.synopsis.startsWith('Imported from ') ||
-            cur.synopsis.startsWith('Added manually ') ||
-            cur.synopsis.startsWith('Fetched live from ');
-        final bestHasRealSyn = best.synopsis.trim().isNotEmpty &&
-            !best.synopsis.startsWith('Fetched live from ');
 
-        final nextCover =
-            curMissingCover && best.coverUrl != null && best.coverUrl!.isNotEmpty
-                ? best.coverUrl
-                : cur.coverUrl;
-        final nextSyn = curMissingSyn && bestHasRealSyn
-            ? best.synopsis
+        final curMissingCover = !_hasUsableCover(cur);
+        final curMissingSyn = !_hasRealBookSynopsis(cur.synopsis);
+
+        final nextCover = curMissingCover && bestCover != null
+            ? bestCover.coverUrl
+            : cur.coverUrl;
+        final synSource = bestSyn ??
+            ((bestMeta != null && _hasRealBookSynopsis(bestMeta.synopsis))
+                ? bestMeta
+                : ((bestCover != null && _hasRealBookSynopsis(bestCover.synopsis))
+                    ? bestCover
+                    : null));
+        final nextSyn = curMissingSyn && synSource != null
+            ? synSource.synopsis
             : cur.synopsis;
-        final nextGenres =
-            (cur.genres.isEmpty || (cur.genres.length == 1 && cur.genres.first == 'General')) &&
-                    best.genres.isNotEmpty
-                ? best.genres
-                : cur.genres;
+
+        final genreSource = (bestMeta != null &&
+                bestMeta.genres.isNotEmpty &&
+                !(bestMeta.genres.length == 1 && bestMeta.genres.first == 'General'))
+            ? bestMeta
+            : bestCover;
+        final nextGenres = (cur.genres.isEmpty ||
+                    (cur.genres.length == 1 && cur.genres.first == 'General')) &&
+                genreSource != null &&
+                genreSource.genres.isNotEmpty
+            ? genreSource.genres
+            : cur.genres;
+
+        final infoSource = bestMeta ?? bestCover!;
+        final nextIsbn = cur.isbn.isEmpty
+            ? (infoSource.isbn.isNotEmpty ? infoSource.isbn : (bestCover?.isbn ?? ''))
+            : cur.isbn;
+        final nextLang = cur.language.isEmpty
+            ? (infoSource.language.isNotEmpty
+                ? infoSource.language
+                : (bestCover?.language ?? ''))
+            : cur.language;
+        final nextYear = infoSource.publicationYear > 1900 &&
+                cur.publicationYear == DateTime.now().year
+            ? infoSource.publicationYear
+            : cur.publicationYear;
 
         final changed = nextCover != cur.coverUrl ||
             nextSyn != cur.synopsis ||
             nextGenres != cur.genres ||
-            (cur.isbn.isEmpty && best.isbn.isNotEmpty);
+            nextIsbn != cur.isbn ||
+            nextLang != cur.language ||
+            nextYear != cur.publicationYear;
         if (!changed) continue;
 
         nextBooks[idx] = cur.copyWith(
           coverUrl: nextCover,
           synopsis: nextSyn,
           genres: nextGenres,
-          isbn: cur.isbn.isEmpty ? best.isbn : cur.isbn,
-          language: cur.language.isEmpty ? best.language : cur.language,
-          publicationYear: best.publicationYear > 1900 && cur.publicationYear == DateTime.now().year
-              ? best.publicationYear
-              : cur.publicationYear,
+          isbn: nextIsbn,
+          language: nextLang,
+          publicationYear: nextYear,
         );
         updatedCount++;
-      } catch (_) {
-        // Keep moving past any transient provider failure for a single title.
+        batchUpdated = true;
+      }
+
+      if (batchUpdated) {
+        _books = List<Book>.from(nextBooks);
+        _saveBooks();
+        notifyListeners();
       }
     }
 
-    if (updatedCount > 0) {
-      _books = nextBooks;
-      _saveBooks();
-      notifyListeners();
-    }
     return (updated: updatedCount, checked: targets.length);
   }
 
