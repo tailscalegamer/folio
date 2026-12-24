@@ -68,6 +68,11 @@ flutter:
   assets:
     - assets/logo/awraqio_logo.svg
 
+  fonts:
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/Lora-Variable.ttf
+
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 

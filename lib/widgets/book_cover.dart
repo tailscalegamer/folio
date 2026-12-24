@@ -57,16 +57,27 @@ class BookCover extends StatelessWidget {
           borderRadius: BorderRadius.circular(borderRadius),
           color: primary,
           border: Border.all(
-            color: c.ink.withValues(alpha: isDark ? 0.14 : 0.08),
+            color: c.ink.withValues(alpha: isDark ? 0.14 : 0.06),
             width: 0.75,
           ),
           boxShadow: isDark
-              ? const []
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.32),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ]
               : [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
+                    color: const Color(0xFF1C1A17).withValues(alpha: 0.10),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: const Color(0xFF1C1A17).withValues(alpha: 0.05),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
                   ),
                 ],
         ),

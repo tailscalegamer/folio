@@ -10,6 +10,7 @@ import '../services/readest_import_service.dart';
 import '../services/update_service.dart';
 import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
+import 'bulk_isbn_import_sheet.dart';
 
 /// Modular Profile/Settings sections for Readest backup import, Obsidian
 /// folder sync, KoSync server config placeholder, and Android app updates.
@@ -89,6 +90,24 @@ class _IntegrationsSettingsSectionState
                         color: c.inkMuted,
                       ),
                 onTap: _importing ? null : () => _importReadestFile(store),
+              ),
+              const Divider(),
+              ListTile(
+                leading: Icon(
+                  Icons.playlist_add_outlined,
+                  size: 20,
+                  color: c.inkSecondary,
+                ),
+                title: const Text('Bulk add by ISBN'),
+                subtitle: const Text(
+                  'Import .csv or .txt lists with ISBNs, status, and collections',
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: c.inkMuted,
+                ),
+                onTap: () => showBulkIsbnImportSheet(context),
               ),
               const Divider(),
               ListTile(

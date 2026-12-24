@@ -8,38 +8,40 @@ class FolioSpace {
   static const double s4 = 16;
   static const double s5 = 20;
   static const double s6 = 24;
+  static const double s7 = 28;
   static const double s8 = 32;
   static const double s10 = 40;
   static const double s12 = 48;
 
   static const double pageX = 20;
-  static const double cardPad = 16;
-  static const double sectionGap = 24;
+  static const double cardPad = 18;
+  static const double sectionGap = 28;
   static const double listGap = 12;
   static const double maxContentWidth = 840;
 }
 
-/// Nested corner radii scale: inner = outer - padding (never below 4).
+/// Nested corner radii scale: softer, calmer silhouettes without losing structure.
 class FolioRadius {
-  static const double xs = 4;
-  static const double sm = 6;
-  static const double control = 8;
-  static const double card = 12;
-  static const double sheet = 16;
+  static const double xs = 6;
+  static const double sm = 8;
+  static const double control = 12;
+  static const double card = 16;
+  static const double sheet = 24;
+  static const double pill = 999;
 }
 
-/// Single easing curve and short deliberate durations.
+/// Single easing curve and gentle, deliberate durations.
 class FolioMotion {
   static const Curve curve = Curves.easeOutCubic;
-  static const Duration fast = Duration(milliseconds: 140);
-  static const Duration normal = Duration(milliseconds: 220);
-  static const Duration slow = Duration(milliseconds: 300);
+  static const Duration fast = Duration(milliseconds: 160);
+  static const Duration normal = Duration(milliseconds: 240);
+  static const Duration slow = Duration(milliseconds: 340);
 
   static Duration duration(BuildContext context, Duration base) =>
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : base;
 }
 
-/// Semantic color tokens built from one quiet paper/ink neutral ramp
+/// Semantic color tokens built from one warm paper/ink neutral ramp
 /// and a single library-forest accent so book covers carry the color.
 @immutable
 class FolioColors extends ThemeExtension<FolioColors> {
@@ -79,15 +81,19 @@ class FolioColors extends ThemeExtension<FolioColors> {
   /// Semantic destructive / error state.
   final Color danger;
 
-  // Paper light ramp (all primary/secondary/muted text >= 4.5:1 on paper & surface).
+  /// Soft sage wash for featured goal cards, selected rows, and calm callouts.
+  Color get forestWash => forest.withValues(alpha: 0.08);
+  Color get forestBorder => forest.withValues(alpha: 0.22);
+
+  // Warm cotton paper light ramp (soft ivory surfaces instead of stark #FFFFFF).
   static const FolioColors light = FolioColors(
-    paper: Color(0xFFF6F5F1),
-    surface: Color(0xFFFFFFFF),
-    surfaceMuted: Color(0xFFECEAE4),
-    ink: Color(0xFF1A1917),
-    inkSecondary: Color(0xFF4F4C46),
-    inkMuted: Color(0xFF66625A),
-    divider: Color(0x141A1917), // 8% ink hairline
+    paper: Color(0xFFF5F3EC),
+    surface: Color(0xFFFCFBF7),
+    surfaceMuted: Color(0xFFEAE6DC),
+    ink: Color(0xFF1C1A17),
+    inkSecondary: Color(0xFF4F4B44),
+    inkMuted: Color(0xFF6B655B),
+    divider: Color(0x101C1A17), // ~6.3% warm ink hairline
     forest: Color(0xFF234D3C),
     terracotta: Color(0xFF9F472B),
     gold: Color(0xFF946B1E),
@@ -96,15 +102,15 @@ class FolioColors extends ThemeExtension<FolioColors> {
     danger: Color(0xFFA12C2C),
   );
 
-  // Charcoal ink dark ramp (all text >= 4.5:1 on paper & surface).
+  // Warm charcoal ink dark ramp (all text >= 4.5:1 on paper & surface).
   static const FolioColors dark = FolioColors(
-    paper: Color(0xFF121211),
-    surface: Color(0xFF1B1A18),
-    surfaceMuted: Color(0xFF252420),
+    paper: Color(0xFF121210),
+    surface: Color(0xFF191816),
+    surfaceMuted: Color(0xFF23211E),
     ink: Color(0xFFEFEDE7),
     inkSecondary: Color(0xFFB7B2A8),
     inkMuted: Color(0xFF948F86),
-    divider: Color(0x17EFEDE7), // 9% ink hairline
+    divider: Color(0x14EFEDE7), // ~8% warm hairline
     forest: Color(0xFF79B39B),
     terracotta: Color(0xFFE08C6E),
     gold: Color(0xFFDAB468),
@@ -173,11 +179,12 @@ extension FolioThemeX on BuildContext {
 }
 
 class FolioTheme {
-  /// Editorial serif used sparingly for page titles, book titles, and quotes.
+  /// Bundled warm editorial serif (Lora) used for page titles, book titles, and quotes.
   /// Includes fallbacks so Bangla and CJK scripts render cleanly on all platforms.
   static const TextStyle editorialSerif = TextStyle(
-    fontFamily: 'Georgia',
+    fontFamily: 'Lora',
     fontFamilyFallback: [
+      'Georgia',
       'Noto Serif',
       'Noto Sans Bengali',
       'Noto Sans CJK JP',
@@ -185,6 +192,24 @@ class FolioTheme {
       'serif',
     ],
   );
+
+  /// Subtle warm diffuse shadows for elevated cards and book surfaces in light mode.
+  static List<BoxShadow> softCardShadow(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDark) return const [];
+    return [
+      BoxShadow(
+        color: const Color(0xFF1C1A17).withValues(alpha: 0.035),
+        blurRadius: 14,
+        offset: const Offset(0, 4),
+      ),
+      BoxShadow(
+        color: const Color(0xFF1C1A17).withValues(alpha: 0.025),
+        blurRadius: 3,
+        offset: const Offset(0, 1),
+      ),
+    ];
+  }
 
   /// Monospace helper with tabular figures for counts, dates, pages, and axes.
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
@@ -211,7 +236,7 @@ class FolioTheme {
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: c.forest,
-      onPrimary: isDark ? const Color(0xFF0E1B15) : const Color(0xFFFFFFFF),
+      onPrimary: isDark ? const Color(0xFF0E1B15) : const Color(0xFFFCFBF7),
       secondary: c.ink,
       onSecondary: c.surface,
       tertiary: c.gold,
@@ -254,18 +279,18 @@ class FolioTheme {
           letterSpacing: -0.25,
           height: 1.2,
         ),
-        headlineSmall: TextStyle(
+        headlineSmall: editorialSerif.copyWith(
           color: c.ink,
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.1,
-          height: 1.3,
+          fontSize: 18,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -0.15,
+          height: 1.28,
         ),
         titleLarge: editorialSerif.copyWith(
           color: c.ink,
           fontSize: 16,
           fontWeight: FontWeight.w500,
-          height: 1.3,
+          height: 1.32,
         ),
         titleMedium: TextStyle(
           color: c.ink,
@@ -277,13 +302,13 @@ class FolioTheme {
           color: c.ink,
           fontSize: 15,
           fontWeight: FontWeight.w400,
-          height: 1.5,
+          height: 1.55,
         ),
         bodyMedium: TextStyle(
           color: c.inkSecondary,
           fontSize: 13.5,
           fontWeight: FontWeight.w400,
-          height: 1.45,
+          height: 1.48,
         ),
         labelLarge: TextStyle(
           color: c.ink,
@@ -295,7 +320,7 @@ class FolioTheme {
           color: c.inkMuted,
           fontSize: 12,
           fontWeight: FontWeight.w500,
-          letterSpacing: 0.0,
+          letterSpacing: 0.05,
           height: 1.25,
         ),
       ),
@@ -316,11 +341,15 @@ class FolioTheme {
       iconTheme: IconThemeData(color: c.inkSecondary, size: 20),
       cardTheme: CardThemeData(
         color: c.surface,
-        elevation: 0,
-        shadowColor: Colors.transparent,
+        elevation: isDark ? 0 : 0.6,
+        shadowColor: const Color(0x181C1A17),
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(FolioRadius.card),
-          side: BorderSide(color: c.divider, width: 1),
+          side: BorderSide(
+            color: c.ink.withValues(alpha: isDark ? 0.07 : 0.045),
+            width: 0.8,
+          ),
         ),
         margin: EdgeInsets.zero,
       ),
@@ -330,12 +359,12 @@ class FolioTheme {
         space: 1,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64,
+        height: 66,
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: c.surfaceMuted,
+        indicatorColor: c.forestWash,
         indicatorShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(FolioRadius.control),
+          borderRadius: BorderRadius.circular(FolioRadius.pill),
         ),
         elevation: 0,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -343,27 +372,27 @@ class FolioTheme {
           return TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-            color: selected ? c.ink : c.inkMuted,
+            color: selected ? c.forest : c.inkMuted,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             color: selected ? c.forest : c.inkMuted,
-            size: 20,
+            size: 21,
           );
         }),
       ),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: c.surface,
-        indicatorColor: c.surfaceMuted,
+        indicatorColor: c.forestWash,
         indicatorShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(FolioRadius.control),
+          borderRadius: BorderRadius.circular(FolioRadius.pill),
         ),
-        selectedIconTheme: IconThemeData(color: c.forest, size: 20),
+        selectedIconTheme: IconThemeData(color: c.forest, size: 21),
         unselectedIconTheme: IconThemeData(color: c.inkMuted, size: 20),
         selectedLabelTextStyle: TextStyle(
-          color: c.ink,
+          color: c.forest,
           fontWeight: FontWeight.w500,
           fontSize: 12,
         ),
@@ -375,11 +404,11 @@ class FolioTheme {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: isDark ? c.ink : c.forest,
-        foregroundColor: isDark ? c.paper : const Color(0xFFFFFFFF),
-        elevation: 1,
+        foregroundColor: isDark ? c.paper : const Color(0xFFFCFBF7),
+        elevation: 2,
         highlightElevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(FolioRadius.control),
+          borderRadius: BorderRadius.circular(FolioRadius.pill),
         ),
         extendedTextStyle: const TextStyle(
           fontSize: 13.5,
@@ -389,9 +418,9 @@ class FolioTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: isDark ? c.ink : c.forest,
-          foregroundColor: isDark ? c.paper : const Color(0xFFFFFFFF),
+          foregroundColor: isDark ? c.paper : const Color(0xFFFCFBF7),
           minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           elevation: 0,
           textStyle: const TextStyle(
             fontSize: 14,
@@ -406,8 +435,8 @@ class FolioTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: c.ink,
           minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          side: BorderSide(color: c.divider, width: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          side: BorderSide(color: c.ink.withValues(alpha: 0.12), width: 1),
           textStyle: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w500,
@@ -448,11 +477,13 @@ class FolioTheme {
               borderRadius: BorderRadius.circular(FolioRadius.control),
             ),
           ),
-          side: WidgetStatePropertyAll(BorderSide(color: c.divider)),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: c.ink.withValues(alpha: 0.10)),
+          ),
           backgroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.selected) ? c.surfaceMuted : c.surface),
+              states.contains(WidgetState.selected) ? c.forestWash : c.surface),
           foregroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.contains(WidgetState.selected) ? c.ink : c.inkSecondary),
+              states.contains(WidgetState.selected) ? c.forest : c.inkSecondary),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
           ),
@@ -464,14 +495,14 @@ class FolioTheme {
         hintStyle: TextStyle(color: c.inkMuted, fontWeight: FontWeight.w400),
         labelStyle: TextStyle(color: c.inkSecondary, fontWeight: FontWeight.w400),
         helperStyle: TextStyle(color: c.inkMuted, fontSize: 12),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(FolioRadius.control),
-          borderSide: BorderSide(color: c.divider),
+          borderSide: BorderSide(color: c.ink.withValues(alpha: 0.10)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(FolioRadius.control),
-          borderSide: BorderSide(color: c.divider),
+          borderSide: BorderSide(color: c.ink.withValues(alpha: 0.10)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(FolioRadius.control),
@@ -484,9 +515,16 @@ class FolioTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: c.surface,
-        selectedColor: c.surfaceMuted,
+        selectedColor: c.forestWash,
         checkmarkColor: c.forest,
-        side: BorderSide(color: c.divider),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return BorderSide(
+            color: selected
+                ? c.forestBorder
+                : c.ink.withValues(alpha: isDark ? 0.10 : 0.07),
+          );
+        }),
         labelStyle: TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
@@ -495,18 +533,18 @@ class FolioTheme {
         secondaryLabelStyle: TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
-          color: c.ink,
+          color: c.forest,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(FolioRadius.control),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: c.surface,
         modalBackgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
-        dragHandleColor: c.inkMuted.withValues(alpha: 0.35),
+        dragHandleColor: c.inkMuted.withValues(alpha: 0.30),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(FolioRadius.sheet)),
         ),
@@ -516,7 +554,7 @@ class FolioTheme {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(FolioRadius.card),
-          side: BorderSide(color: c.divider),
+          side: BorderSide(color: c.ink.withValues(alpha: 0.08)),
         ),
       ),
       sliderTheme: SliderThemeData(

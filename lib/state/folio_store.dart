@@ -9,6 +9,7 @@ import '../models/book.dart';
 import '../services/android_native_service.dart';
 import '../services/backup_file_service.dart';
 import '../services/book_api_service.dart';
+import '../services/bulk_isbn_import_service.dart';
 import '../services/composite_book_service.dart';
 import '../services/google_books_service.dart';
 import '../services/readest_import_service.dart';
@@ -67,12 +68,15 @@ class FolioStore extends ChangeNotifier {
   static const _kKosyncEnabledKey = 'folio_kosync_enabled_v2';
   static const _kKosyncServerUrlKey = 'folio_kosync_server_url_v2';
   static const _kKosyncUsernameKey = 'folio_kosync_username_v2';
+  static const _kCustomShelvesKey = 'folio_custom_shelves_v2';
 
   SharedPreferences? _prefs;
   bool _loaded = false;
 
   /// Only books the user actually added to their library (persisted locally).
   List<Book> _books = [];
+  /// User-defined shelves/collections persisted even when empty.
+  List<String> _customShelves = [];
   /// Transient search/ISBN results from external APIs (not persisted until added).
   List<Book> _catalogCache = [];
   List<QuoteNote> _quotes = [];
@@ -222,11 +226,32 @@ class FolioStore extends ChangeNotifier {
       ];
 
   List<String> get customLists {
-    final set = <String>{};
-    for (final book in _books) {
-      set.addAll(book.customLists);
+    final seen = <String, String>{};
+    for (final shelf in _customShelves) {
+      final clean = shelf.trim();
+      if (clean.isNotEmpty) {
+        seen.putIfAbsent(clean.toLowerCase(), () => clean);
+      }
     }
-    return set.toList()..sort();
+    for (final book in _books) {
+      for (final shelf in book.customLists) {
+        final clean = shelf.trim();
+        if (clean.isNotEmpty) {
+          seen.putIfAbsent(clean.toLowerCase(), () => clean);
+        }
+      }
+    }
+    final list = seen.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
+  /// Books belonging to a user-defined shelf/collection.
+  int bookCountInShelf(String shelfName) {
+    final target = shelfName.trim().toLowerCase();
+    return _books
+        .where((b) => b.customLists.any((s) => s.trim().toLowerCase() == target))
+        .length;
   }
 
   Book? bookById(String id) {
@@ -325,6 +350,9 @@ class FolioStore extends ChangeNotifier {
       _kosyncServerUrl = prefs.getString(_kKosyncServerUrlKey) ?? '';
       _kosyncUsername = prefs.getString(_kKosyncUsernameKey) ?? '';
 
+      _customShelves =
+          List<String>.from(prefs.getStringList(_kCustomShelvesKey) ?? const []);
+
       final statsJson = prefs.getString(_kReadestStatsKey);
       if (statsJson != null) {
         final decoded = jsonDecode(statsJson) as Map<String, dynamic>;
@@ -357,6 +385,7 @@ class FolioStore extends ChangeNotifier {
         'autoFinishThreshold': _autoFinishThreshold,
       },
       'profile': _profile.toJson(),
+      'customShelves': customLists,
       'books': _books.map((b) => b.toJson()).toList(),
       'quotes': _quotes.map((q) => q.toJson()).toList(),
       'reviews': _reviews.map((r) => r.toJson()).toList(),
@@ -468,12 +497,27 @@ class FolioStore extends ChangeNotifier {
             }
           });
         }
+        if (decoded['customShelves'] is List) {
+          final existingLower = _customShelves.map((e) => e.toLowerCase()).toSet();
+          for (final s in (decoded['customShelves'] as List)) {
+            final clean = s.toString().trim();
+            if (clean.isNotEmpty && existingLower.add(clean.toLowerCase())) {
+              _customShelves.add(clean);
+            }
+          }
+        }
       } else {
         _books = incomingBooks;
         _quotes = incomingQuotes;
         _reviews = incomingReviews;
         _sessions = incomingSessions;
         _readestStats = {};
+        _customShelves = decoded['customShelves'] is List
+            ? (decoded['customShelves'] as List)
+                .map((e) => e.toString().trim())
+                .where((s) => s.isNotEmpty)
+                .toList()
+            : [];
         if (decoded['readestStats'] is Map<String, dynamic>) {
           final incoming = decoded['readestStats'] as Map<String, dynamic>;
           incoming.forEach((k, v) {
@@ -506,6 +550,7 @@ class FolioStore extends ChangeNotifier {
       _saveReviews(updateSnapshot: false);
       _saveSessions(updateSnapshot: false);
       _saveReadestStats(updateSnapshot: false);
+      _saveCustomShelves(updateSnapshot: false);
       _saveProfile(updateSnapshot: false);
       _prefs?.setBool(_kDarkModeKey, _darkMode);
       _prefs?.setInt(_kGoalKey, _annualGoal);
@@ -567,6 +612,409 @@ class FolioStore extends ChangeNotifier {
       jsonEncode(_readestStats.map((k, v) => MapEntry(k, v.toJson()))),
     );
     if (updateSnapshot) _updateAutoSnapshot();
+  }
+
+  void _saveCustomShelves({bool updateSnapshot = true}) {
+    _prefs?.setStringList(_kCustomShelvesKey, _customShelves);
+    if (updateSnapshot) _updateAutoSnapshot();
+  }
+
+  /// Creates a user-defined collection shelf (no-op if blank or duplicate).
+  String? createShelf(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
+    final lower = clean.toLowerCase();
+    for (final existing in customLists) {
+      if (existing.toLowerCase() == lower) return existing;
+    }
+    _customShelves = [..._customShelves, clean];
+    _saveCustomShelves();
+    notifyListeners();
+    return clean;
+  }
+
+  /// Renames a user-defined collection shelf across all books carrying it.
+  bool renameShelf(String oldName, String newName) {
+    final oldTrim = oldName.trim();
+    final newTrim = newName.trim();
+    if (oldTrim.isEmpty || newTrim.isEmpty) return false;
+    final oldLower = oldTrim.toLowerCase();
+    final newLower = newTrim.toLowerCase();
+
+    bool existsElsewhere = false;
+    for (final s in customLists) {
+      final sl = s.toLowerCase();
+      if (sl == newLower && sl != oldLower) {
+        existsElsewhere = true;
+        break;
+      }
+    }
+    if (existsElsewhere) return false;
+
+    final nextShelves = <String>[];
+    bool replacedShelf = false;
+    for (final s in _customShelves) {
+      if (s.trim().toLowerCase() == oldLower) {
+        nextShelves.add(newTrim);
+        replacedShelf = true;
+      } else {
+        nextShelves.add(s);
+      }
+    }
+    if (!replacedShelf) nextShelves.add(newTrim);
+    _customShelves = nextShelves;
+
+    final nextBooks = List<Book>.from(_books);
+    bool touchedBooks = false;
+    for (var i = 0; i < nextBooks.length; i++) {
+      final b = nextBooks[i];
+      if (!b.customLists.any((s) => s.trim().toLowerCase() == oldLower)) {
+        continue;
+      }
+      final updated = <String>[];
+      final seen = <String>{};
+      for (final s in b.customLists) {
+        final next = s.trim().toLowerCase() == oldLower ? newTrim : s.trim();
+        if (next.isNotEmpty && seen.add(next.toLowerCase())) {
+          updated.add(next);
+        }
+      }
+      nextBooks[i] = b.copyWith(customLists: updated);
+      touchedBooks = true;
+    }
+
+    _saveCustomShelves(updateSnapshot: !touchedBooks);
+    if (touchedBooks) {
+      _books = nextBooks;
+      _saveBooks();
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Deletes a user-defined collection shelf and removes it from all books.
+  void deleteShelf(String name) {
+    final target = name.trim().toLowerCase();
+    if (target.isEmpty) return;
+    _customShelves =
+        _customShelves.where((s) => s.trim().toLowerCase() != target).toList();
+
+    final nextBooks = List<Book>.from(_books);
+    bool touchedBooks = false;
+    for (var i = 0; i < nextBooks.length; i++) {
+      final b = nextBooks[i];
+      if (!b.customLists.any((s) => s.trim().toLowerCase() == target)) {
+        continue;
+      }
+      nextBooks[i] = b.copyWith(
+        customLists: b.customLists
+            .where((s) => s.trim().toLowerCase() != target)
+            .toList(),
+      );
+      touchedBooks = true;
+    }
+
+    _saveCustomShelves(updateSnapshot: !touchedBooks);
+    if (touchedBooks) {
+      _books = nextBooks;
+      _saveBooks();
+    }
+    notifyListeners();
+  }
+
+  /// Toggles membership of [bookId] in [shelfName], creating the shelf if needed.
+  void toggleBookInShelf(String bookId, String shelfName) {
+    final clean = shelfName.trim();
+    if (clean.isEmpty) return;
+    final target = clean.toLowerCase();
+    final idx = _books.indexWhere((b) => b.id == bookId);
+    if (idx == -1) return;
+
+    if (!_customShelves.any((s) => s.trim().toLowerCase() == target)) {
+      _customShelves = [..._customShelves, clean];
+      _saveCustomShelves(updateSnapshot: false);
+    }
+
+    final book = _books[idx];
+    final has = book.customLists.any((s) => s.trim().toLowerCase() == target);
+    final nextLists = has
+        ? book.customLists
+            .where((s) => s.trim().toLowerCase() != target)
+            .toList()
+        : [...book.customLists, clean];
+
+    _books[idx] = book.copyWith(customLists: nextLists);
+    _saveBooks();
+    notifyListeners();
+  }
+
+  /// Adds multiple books to a user-defined collection shelf in one atomic save.
+  int addBooksToShelf(Iterable<String> bookIds, String shelfName) {
+    final clean = shelfName.trim();
+    if (clean.isEmpty) return 0;
+    final idSet = bookIds.toSet();
+    if (idSet.isEmpty) return 0;
+    final target = clean.toLowerCase();
+
+    if (!_customShelves.any((s) => s.trim().toLowerCase() == target)) {
+      _customShelves = [..._customShelves, clean];
+      _saveCustomShelves(updateSnapshot: false);
+    }
+
+    int updatedCount = 0;
+    final nextBooks = List<Book>.from(_books);
+    for (var i = 0; i < nextBooks.length; i++) {
+      final b = nextBooks[i];
+      if (!idSet.contains(b.id)) continue;
+      if (b.customLists.any((s) => s.trim().toLowerCase() == target)) continue;
+      nextBooks[i] = b.copyWith(customLists: [...b.customLists, clean]);
+      updatedCount++;
+    }
+    if (updatedCount > 0) {
+      _books = nextBooks;
+      _saveBooks();
+      notifyListeners();
+    } else {
+      notifyListeners();
+    }
+    return updatedCount;
+  }
+
+  /// Moves multiple selected books to a reading status shelf in one atomic save.
+  int moveBooksToStatus(Iterable<String> bookIds, ShelfStatus status) {
+    final idSet = bookIds.toSet();
+    if (idSet.isEmpty) return 0;
+    int updatedCount = 0;
+    final nextBooks = List<Book>.from(_books);
+    for (var i = 0; i < nextBooks.length; i++) {
+      final b = nextBooks[i];
+      if (!idSet.contains(b.id) || b.shelf == status) continue;
+      nextBooks[i] = b.copyWith(
+        shelf: status,
+        currentUnit: status == ShelfStatus.finished
+            ? b.totalUnits
+            : (status == ShelfStatus.tbr ? 0 : b.currentUnit),
+        finishedDate: status == ShelfStatus.finished
+            ? (b.finishedDate ?? DateTime.now())
+            : b.finishedDate,
+      );
+      updatedCount++;
+    }
+    if (updatedCount > 0) {
+      _books = nextBooks;
+      _saveBooks();
+      notifyListeners();
+    }
+    return updatedCount;
+  }
+
+  /// Deletes multiple selected books and their linked quotes/reviews/sessions.
+  int removeBooksFromLibrary(Iterable<String> bookIds) {
+    final idSet = bookIds.toSet();
+    if (idSet.isEmpty) return 0;
+    final before = _books.length;
+    _books = _books.where((b) => !idSet.contains(b.id)).toList();
+    final removed = before - _books.length;
+    if (removed == 0) return 0;
+    _quotes = _quotes.where((q) => !idSet.contains(q.bookId)).toList();
+    _reviews = _reviews.where((r) => !idSet.contains(r.bookId)).toList();
+    _sessions = _sessions.where((s) => !idSet.contains(s.bookId)).toList();
+    for (final id in idSet) {
+      _readestStats.remove(id);
+    }
+    _saveBooks(updateSnapshot: false);
+    _saveQuotes(updateSnapshot: false);
+    _saveReviews(updateSnapshot: false);
+    _saveSessions(updateSnapshot: false);
+    _saveReadestStats();
+    notifyListeners();
+    return removed;
+  }
+
+  /// Bulk-adds ISBN entries from a CSV/TXT import, fetching metadata in small
+  /// batches and assigning reading status + optional collections automatically.
+  Future<BulkIsbnImportSummary> bulkAddByIsbn(
+    List<BulkIsbnEntry> entries, {
+    ShelfStatus defaultStatus = ShelfStatus.tbr,
+    String? targetCollection,
+    bool updateExistingStatus = false,
+    void Function(int done, int total, String label)? onProgress,
+  }) async {
+    int added = 0;
+    int updatedExisting = 0;
+    final notFound = <String>[];
+    final nextBooks = List<Book>.from(_books);
+    final nextShelves = List<String>.from(_customShelves);
+    final shelfLower = nextShelves.map((e) => e.toLowerCase()).toSet();
+
+    final trimmedTarget = targetCollection?.trim() ?? '';
+    if (trimmedTarget.isNotEmpty &&
+        shelfLower.add(trimmedTarget.toLowerCase())) {
+      nextShelves.add(trimmedTarget);
+    }
+
+    int done = 0;
+    const batchSize = 3;
+    final palette = [
+      (0xFF234D3C, 0xFFE5C896),
+      (0xFF3E586B, 0xFFD9C3A3),
+      (0xFF61455A, 0xFFE6CCB2),
+      (0xFF8C4630, 0xFFF2CC8F),
+    ];
+
+    for (var start = 0; start < entries.length; start += batchSize) {
+      final end = (start + batchSize).clamp(0, entries.length);
+      final batch = entries.sublist(start, end);
+
+      final lookups = await Future.wait(
+        batch.map((entry) async {
+          final existingIdx = nextBooks.indexWhere(
+            (b) =>
+                BulkIsbnImportService.normalizeIsbn(b.isbn) == entry.isbn,
+          );
+          if (existingIdx != -1) {
+            return (entry: entry, existingIdx: existingIdx, fetched: null);
+          }
+          try {
+            final fetched = await _metadataService.fetchByIsbn(entry.isbn);
+            return (entry: entry, existingIdx: -1, fetched: fetched);
+          } catch (_) {
+            return (entry: entry, existingIdx: -1, fetched: null);
+          }
+        }),
+      );
+
+      for (final item in lookups) {
+        final entry = item.entry;
+        done++;
+        onProgress?.call(done, entries.length, entry.isbn);
+
+        final mergedCollections = <String>[
+          ...entry.collections,
+          if (trimmedTarget.isNotEmpty) trimmedTarget,
+        ];
+        for (final col in mergedCollections) {
+          final clean = col.trim();
+          if (clean.isNotEmpty && shelfLower.add(clean.toLowerCase())) {
+            nextShelves.add(clean);
+          }
+        }
+
+        final targetShelf = entry.status ?? defaultStatus;
+
+        if (item.existingIdx != -1) {
+          final cur = nextBooks[item.existingIdx];
+          final tagSet = <String, String>{
+            for (final t in cur.customLists) t.toLowerCase(): t,
+          };
+          bool tagChanged = false;
+          for (final col in mergedCollections) {
+            final clean = col.trim();
+            if (clean.isNotEmpty &&
+                tagSet.putIfAbsent(clean.toLowerCase(), () => clean) == clean &&
+                !cur.customLists.any(
+                  (t) => t.toLowerCase() == clean.toLowerCase(),
+                )) {
+              tagChanged = true;
+            }
+          }
+          final statusChanged =
+              updateExistingStatus && entry.status != null && cur.shelf != targetShelf;
+          if (tagChanged || statusChanged) {
+            nextBooks[item.existingIdx] = cur.copyWith(
+              shelf: statusChanged ? targetShelf : cur.shelf,
+              currentUnit: statusChanged && targetShelf == ShelfStatus.finished
+                  ? cur.totalUnits
+                  : cur.currentUnit,
+              finishedDate: statusChanged && targetShelf == ShelfStatus.finished
+                  ? (cur.finishedDate ?? DateTime.now())
+                  : cur.finishedDate,
+              customLists: tagSet.values.toList(),
+            );
+            updatedExisting++;
+          }
+          continue;
+        }
+
+        final fetched = item.fetched;
+        if (fetched != null) {
+          final totalUnits = fetched.totalUnits.clamp(1, 10000);
+          final nextFormat = entry.format ?? fetched.format;
+          final book = fetched.copyWith(
+            isbn: fetched.isbn.isEmpty ? entry.isbn : fetched.isbn,
+            format: nextFormat,
+            shelf: targetShelf,
+            totalUnits: totalUnits,
+            currentUnit: targetShelf == ShelfStatus.finished ? totalUnits : 0,
+            finishedDate:
+                targetShelf == ShelfStatus.finished ? DateTime.now() : null,
+            customLists: mergedCollections
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toSet()
+                .toList(),
+            inLibrary: true,
+          );
+          nextBooks.insert(0, book);
+          added++;
+        } else if (entry.title.trim().isNotEmpty) {
+          // Graceful fallback when CSV provided a title even if offline/unmatched.
+          final colors = palette[nextBooks.length % palette.length];
+          final fallbackBook = Book(
+            id: 'isbn_${entry.isbn}',
+            title: entry.title.trim(),
+            author: entry.author.trim().isEmpty
+                ? 'Unknown author'
+                : entry.author.trim(),
+            isbn: entry.isbn,
+            format: entry.format ?? BookFormat.physical,
+            shelf: targetShelf,
+            totalUnits: 300,
+            currentUnit: targetShelf == ShelfStatus.finished ? 300 : 0,
+            genres: const ['General'],
+            moods: const [],
+            tropes: const [],
+            contentWarnings: const [],
+            pace: ReadingPace.medium,
+            publicationYear: DateTime.now().year,
+            synopsis: 'Imported from CSV/TXT ISBN list.',
+            coverPrimaryHex: colors.$1,
+            coverAccentHex: colors.$2,
+            coverMotif: CoverMotif.values[nextBooks.length % CoverMotif.values.length],
+            coverUrl: OpenLibraryService.coverUrlFromIsbn(entry.isbn),
+            customLists: mergedCollections
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toSet()
+                .toList(),
+            finishedDate:
+                targetShelf == ShelfStatus.finished ? DateTime.now() : null,
+            inLibrary: true,
+            language: _preferredLanguage,
+            sourceProvider: 'CSV/TXT Import',
+          );
+          nextBooks.insert(0, fallbackBook);
+          added++;
+        } else {
+          notFound.add(entry.isbn);
+        }
+      }
+    }
+
+    if (added > 0 || updatedExisting > 0 || nextShelves.length != _customShelves.length) {
+      _books = nextBooks;
+      _customShelves = nextShelves;
+      _saveCustomShelves(updateSnapshot: false);
+      _saveBooks();
+      notifyListeners();
+    }
+
+    return BulkIsbnImportSummary(
+      added: added,
+      updatedExisting: updatedExisting,
+      notFoundIsbns: notFound,
+      skipped: 0,
+    );
   }
 
   void _saveProfile({bool updateSnapshot = true}) {
@@ -1857,6 +2305,7 @@ class FolioStore extends ChangeNotifier {
 
   Future<void> clearAllData() async {
     _books = [];
+    _customShelves = [];
     _quotes = [];
     _reviews = [];
     _sessions = [];
@@ -1868,6 +2317,7 @@ class FolioStore extends ChangeNotifier {
     _previewActivity = SeedData.socialPreviewActivity();
     _previewBuddyReads = SeedData.socialPreviewBuddyReads();
     await _prefs?.remove(_kBooksKey);
+    await _prefs?.remove(_kCustomShelvesKey);
     await _prefs?.remove(_kQuotesKey);
     await _prefs?.remove(_kReviewsKey);
     await _prefs?.remove(_kSessionsKey);

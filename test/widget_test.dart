@@ -5,7 +5,9 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/main.dart';
 import 'package:folio/models/book.dart';
+import 'package:folio/screens/wrapped_screen.dart';
 import 'package:folio/services/book_api_service.dart';
+import 'package:folio/services/bulk_isbn_import_service.dart';
 import 'package:folio/services/composite_book_service.dart';
 import 'package:folio/services/readest_import_service.dart';
 import 'package:folio/services/update_service.dart';
@@ -599,6 +601,151 @@ tags:
     expect(parsed.progressFraction, closeTo(0.17, 0.001));
     expect(parsed.coverUrl, isNull);
     expect(parsed.quotes, isEmpty);
+  });
+
+  test('BulkIsbnImportService parses TXT, CSV, and Goodreads exports cleanly', () {
+    const txt = '''
+# My reading list
+978-0-14-143951-8 finished
+9781234567890, reading, Classics
+9781234567890, tbr
+invalid_row
+''';
+    final rTxt = BulkIsbnImportService.parseText(txt);
+    expect(rTxt.entries.length, 2);
+    expect(rTxt.duplicateCount, 1);
+    expect(rTxt.skippedCount, 1);
+    expect(rTxt.entries[0].isbn, '9780141439518');
+    expect(rTxt.entries[0].status, ShelfStatus.finished);
+    expect(rTxt.entries[1].status, ShelfStatus.reading);
+    expect(rTxt.entries[1].collections, contains('Classics'));
+
+    const goodreadsCsv = '''
+Title,Author,ISBN,ISBN13,Exclusive Shelf,Bookshelves
+"The Shadow, Vol. 1","Carlos Ruiz",="123456789X",="9781234567890",currently-reading,"islamic-history, favorites"
+"Sirate Khatamul Ambiya","Mufti Shafi",="",="9789840000001",read,"seerah"
+''';
+    final rCsv = BulkIsbnImportService.parseText(goodreadsCsv);
+    expect(rCsv.entries.length, 2);
+    expect(rCsv.entries[0].isbn, '9781234567890');
+    expect(rCsv.entries[0].status, ShelfStatus.reading);
+    expect(rCsv.entries[0].title, 'The Shadow, Vol. 1');
+    expect(rCsv.entries[0].collections, containsAll(['islamic-history', 'favorites']));
+    expect(rCsv.entries[1].status, ShelfStatus.finished);
+  });
+
+  test('Custom shelves, bulk status moves, bulk delete, and backup round-trip work',
+      () async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.createShelf('Islamic Classics');
+    expect(store.customLists, contains('Islamic Classics'));
+    expect(store.bookCountInShelf('Islamic Classics'), 0);
+
+    store.addCustomBook(
+      title: 'Book One',
+      author: 'Author A',
+      isbn: '',
+      format: BookFormat.physical,
+      totalUnits: 200,
+    );
+    store.addCustomBook(
+      title: 'Book Two',
+      author: 'Author B',
+      isbn: '',
+      format: BookFormat.ebook,
+      totalUnits: 300,
+    );
+    final ids = store.libraryBooks.map((b) => b.id).toList();
+    expect(store.addBooksToShelf(ids, 'Islamic Classics'), 2);
+    expect(store.bookCountInShelf('Islamic Classics'), 2);
+
+    expect(store.renameShelf('Islamic Classics', 'Seerah & History'), isTrue);
+    expect(store.customLists, contains('Seerah & History'));
+    expect(store.customLists, isNot(contains('Islamic Classics')));
+    expect(store.bookCountInShelf('Seerah & History'), 2);
+
+    expect(store.moveBooksToStatus(ids, ShelfStatus.finished), 2);
+    expect(store.finishedCountThisYear, 2);
+
+    // Backup round-trip keeps custom shelves (including empty ones).
+    store.createShelf('Empty Shelf');
+    final backup = store.exportBackupJson();
+    await store.clearAllData();
+    expect(store.customLists, isEmpty);
+    await store.importBackupJson(backup, merge: false);
+    expect(store.customLists, containsAll(['Empty Shelf', 'Seerah & History']));
+
+    // Deleting a shelf keeps books intact.
+    store.deleteShelf('Seerah & History');
+    expect(store.customLists, isNot(contains('Seerah & History')));
+    expect(store.libraryBooks.length, 2);
+
+    // Bulk delete removes all selected books.
+    expect(store.removeBooksFromLibrary(ids), 2);
+    expect(store.libraryBooks, isEmpty);
+  });
+
+  test('bulkAddByIsbn imports fetched books, CSV-title fallbacks, and reports misses',
+      () async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    final summary = await store.bulkAddByIsbn(
+      const [
+        BulkIsbnEntry(isbn: '9781234567890', status: ShelfStatus.finished),
+        BulkIsbnEntry(
+          isbn: '9780000000001',
+          status: ShelfStatus.reading,
+          title: 'Local Bangla Book',
+          author: 'Bangla Author',
+        ),
+        BulkIsbnEntry(isbn: '9789999999999'),
+      ],
+      targetCollection: 'Imported Batch',
+    );
+    expect(summary.added, 2);
+    expect(summary.notFoundIsbns, ['9789999999999']);
+    expect(store.libraryBooks.length, 2);
+    expect(store.customLists, contains('Imported Batch'));
+    expect(store.bookCountInShelf('Imported Batch'), 2);
+    final shadow = store.libraryBooks.firstWhere((b) => b.isbn == '9781234567890');
+    expect(shadow.shelf, ShelfStatus.finished);
+    final local = store.libraryBooks.firstWhere((b) => b.isbn == '9780000000001');
+    expect(local.title, 'Local Bangla Book');
+    expect(local.shelf, ShelfStatus.reading);
+  });
+
+  testWidgets('Redesigned WrappedScreen renders multi-slide real year summary',
+      (WidgetTester tester) async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.addCustomBook(
+      title: 'The Sealed Nectar',
+      author: 'Safiur Rahman Mubarakpuri',
+      isbn: '',
+      format: BookFormat.physical,
+      totalUnits: 580,
+      shelf: ShelfStatus.finished,
+      genres: const ['Seerah'],
+    );
+    store.createShelf('Ramadan Reads');
+    store.addBooksToShelf([store.libraryBooks.first.id], 'Ramadan Reads');
+
+    await tester.pumpWidget(
+      FolioScope(
+        store: store,
+        child: const MaterialApp(home: WrappedScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('AWRAQIO WRAPPED'), findsOneWidget);
+    expect(find.textContaining('1 book'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Time spent reading'), findsOneWidget);
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your peak month'), findsOneWidget);
   });
 }
 

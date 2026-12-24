@@ -7,6 +7,7 @@ import '../state/folio_store.dart';
 import '../theme/folio_theme.dart';
 import 'book_cover.dart';
 import 'book_options_sheet.dart';
+import 'bulk_isbn_import_sheet.dart';
 import 'cover_picker_field.dart';
 
 Future<void> showAddBookOrScanSheet(
@@ -167,12 +168,17 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                     ButtonSegment(
                       value: 0,
                       icon: Icon(Icons.qr_code_scanner_rounded, size: 17),
-                      label: Text('Scan ISBN'),
+                      label: Text('Scan'),
                     ),
                     ButtonSegment(
                       value: 1,
                       icon: Icon(Icons.edit_note_rounded, size: 17),
-                      label: Text('Manual entry'),
+                      label: Text('Manual'),
+                    ),
+                    ButtonSegment(
+                      value: 2,
+                      icon: Icon(Icons.upload_file_outlined, size: 17),
+                      label: Text('Bulk'),
                     ),
                   ],
                   selected: {_tab},
@@ -180,7 +186,12 @@ class _AddBookOrScanSheetState extends State<_AddBookOrScanSheet> {
                 ),
               ),
               const SizedBox(height: FolioSpace.s4),
-              if (_tab == 0) _buildScannerTab(c) else _buildManualTab(c),
+              if (_tab == 0)
+                _buildScannerTab(c)
+              else if (_tab == 1)
+                _buildManualTab(c)
+              else
+                const BulkIsbnImportForm(),
             ],
           ),
         ),
