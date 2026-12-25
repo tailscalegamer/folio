@@ -26,7 +26,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
   BookFormat? _selectedFormat;
   String? _selectedCollection;
   bool _selectionMode = false;
+  bool _searching = false;
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
   final Set<String> _selectedIds = {};
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+      _searching = true;
+    });
+  }
+
+  void _closeSearch() {
+    _searchCtrl.clear();
+    setState(() {
+      _searching = false;
+      _searchQuery = '';
+    });
+  }
 
   void _enterSelectionWith(String bookId) {
     setState(() {
@@ -197,6 +222,196 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  Future<void> _showShelvesSheet(FolioStore store) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final c = ctx.folio;
+          final shelves = store.userDefinedShelves;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+            child: FolioPageFrame(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Shelves',
+                          style: Theme.of(ctx).textTheme.headlineSmall,
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${shelves.length}',
+                          style: FolioTheme.figureStyle(
+                            color: c.inkMuted,
+                            size: 13,
+                            weight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Only shelves you create appear here.',
+                      style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                            color: c.inkMuted,
+                            fontSize: 12.5,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(FolioRadius.control),
+                      ),
+                      tileColor:
+                          _selectedCollection == null ? c.forestWash : null,
+                      leading: Icon(
+                        Icons.auto_stories_outlined,
+                        color: _selectedCollection == null
+                            ? c.forest
+                            : c.inkSecondary,
+                      ),
+                      title: Text(
+                        'All books',
+                        style: TextStyle(
+                          fontWeight: _selectedCollection == null
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                          color: _selectedCollection == null
+                              ? c.forest
+                              : c.ink,
+                        ),
+                      ),
+                      trailing: Text(
+                        '${store.libraryBooks.length}',
+                        style: FolioTheme.figureStyle(
+                          color: _selectedCollection == null
+                              ? c.forest
+                              : c.inkMuted,
+                          size: 13,
+                        ),
+                      ),
+                      onTap: () {
+                        setState(() => _selectedCollection = null);
+                        Navigator.of(ctx).pop();
+                      },
+                    ),
+                    const SizedBox(height: 4),
+                    if (shelves.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 18,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          'No custom shelves yet. Create one to group books into collections.',
+                          style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                                color: c.inkMuted,
+                              ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: shelves.length,
+                          itemBuilder: (_, i) {
+                            final name = shelves[i];
+                            final active = _selectedCollection?.toLowerCase() ==
+                                name.toLowerCase();
+                            final count = store.bookCountInShelf(name);
+                            return ListTile(
+                              contentPadding: const EdgeInsets.only(
+                                left: 8,
+                                right: 0,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(FolioRadius.control),
+                              ),
+                              tileColor: active ? c.forestWash : null,
+                              leading: Icon(
+                                Icons.collections_bookmark_outlined,
+                                color: active ? c.forest : c.inkSecondary,
+                              ),
+                              title: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: active
+                                      ? FontWeight.w500
+                                      : FontWeight.w400,
+                                  color: active ? c.forest : c.ink,
+                                ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '$count',
+                                    style: FolioTheme.figureStyle(
+                                      color: active ? c.forest : c.inkMuted,
+                                      size: 13,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Manage $name',
+                                    icon: Icon(
+                                      Icons.more_horiz_rounded,
+                                      color: c.inkMuted,
+                                    ),
+                                    onPressed: () async {
+                                      Navigator.of(ctx).pop();
+                                      await _showManageShelfSheet(store, name);
+                                    },
+                                  ),
+                                ],
+                              ),
+                              onTap: () {
+                                setState(() {
+                                  _selectedCollection = active ? null : name;
+                                });
+                                Navigator.of(ctx).pop();
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('New shelf'),
+                        onPressed: () async {
+                          final created = await _showCreateShelfDialog(store);
+                          if (created != null && ctx.mounted) {
+                            setModal(() {});
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _bulkMoveStatus(FolioStore store) async {
     final chosen = await showModalBottomSheet<ShelfStatus>(
       context: context,
@@ -249,7 +464,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) {
-          final shelves = store.customLists;
+          final shelves = store.userDefinedShelves;
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
             child: FolioPageFrame(
@@ -375,7 +590,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // Drop any IDs that no longer exist in the library.
     final liveIds = store.libraryBooks.map((b) => b.id).toSet();
     _selectedIds.removeWhere((id) => !liveIds.contains(id));
-    final collections = store.customLists;
+    final collections = store.userDefinedShelves;
     if (_selectedCollection != null &&
         !collections.any(
           (s) => s.toLowerCase() == _selectedCollection!.toLowerCase(),
@@ -387,6 +602,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         .where((b) => b.shelf == ShelfStatus.reading)
         .toList();
 
+    final query = _searchQuery.trim().toLowerCase();
+    final userShelfSet = collections.map((s) => s.toLowerCase()).toSet();
     final filtered = store.libraryBooks.where((b) {
       if (_selectedShelf != null && b.shelf != _selectedShelf) return false;
       if (_selectedFormat != null && b.format != _selectedFormat) return false;
@@ -395,6 +612,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
             (s) => s.trim().toLowerCase() == _selectedCollection!.toLowerCase(),
           )) {
         return false;
+      }
+      if (query.isNotEmpty) {
+        final inTitle = b.title.toLowerCase().contains(query);
+        final inOriginal =
+            (b.originalTitle ?? '').toLowerCase().contains(query);
+        final inAlt =
+            b.alternateTitles.any((t) => t.toLowerCase().contains(query));
+        final inAuthor = b.author.toLowerCase().contains(query);
+        final inIsbn = b.isbn.toLowerCase().contains(query);
+        final inGenres = b.genres.any((g) => g.toLowerCase().contains(query));
+        final inShelves = b.customLists.any(
+          (s) =>
+              userShelfSet.contains(s.trim().toLowerCase()) &&
+              s.toLowerCase().contains(query),
+        );
+        if (!inTitle &&
+            !inOriginal &&
+            !inAlt &&
+            !inAuthor &&
+            !inIsbn &&
+            !inGenres &&
+            !inShelves) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -451,73 +692,157 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   ),
                                 ],
                               )
-                            : Row(
-                                key: const ValueKey('default_header'),
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
+                            : _searching
+                                ? Row(
+                                    key: const ValueKey('search_header'),
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Close search',
+                                        icon: const Icon(Icons.arrow_back_rounded),
+                                        onPressed: _closeSearch,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: _searchCtrl,
+                                          autofocus: true,
+                                          textInputAction: TextInputAction.search,
+                                          onChanged: (v) =>
+                                              setState(() => _searchQuery = v),
+                                          decoration: InputDecoration(
+                                            hintText:
+                                                'Search title, author, or ISBN',
+                                            isDense: true,
+                                            suffixIcon: _searchQuery.isNotEmpty
+                                                ? IconButton(
+                                                    tooltip: 'Clear search',
+                                                    icon: const Icon(
+                                                      Icons.close_rounded,
+                                                      size: 18,
+                                                    ),
+                                                    onPressed: () {
+                                                      _searchCtrl.clear();
+                                                      setState(
+                                                        () => _searchQuery = '',
+                                                      );
+                                                    },
+                                                  )
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                  )
+                                : Row(
+                                    key: const ValueKey('default_header'),
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            AwraqioLogo(
-                                              size: 26,
-                                              backgroundColor: AwraqioBrand.iconBg,
-                                              borderRadius: FolioRadius.sm,
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                AwraqioLogo(
+                                                  size: 26,
+                                                  backgroundColor:
+                                                      AwraqioBrand.iconBg,
+                                                  borderRadius: FolioRadius.sm,
+                                                ),
+                                                const SizedBox(
+                                                  width: FolioSpace.s2,
+                                                ),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Awraqio',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .displaySmall,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                            const SizedBox(width: FolioSpace.s2),
-                                            Flexible(
-                                              child: Text(
-                                                'Awraqio',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .displaySmall,
-                                              ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              store.libraryBooks.isEmpty
+                                                  ? 'A quiet place for your reading'
+                                                  : '${store.libraryBooks.length} ${store.libraryBooks.length == 1 ? 'book' : 'books'} on your shelf',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodyMedium
+                                                  ?.copyWith(
+                                                    fontFeatures:
+                                                        FolioTheme.tabular,
+                                                  ),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          store.libraryBooks.isEmpty
-                                              ? 'A quiet place for your reading'
-                                              : '${store.libraryBooks.length} ${store.libraryBooks.length == 1 ? 'book' : 'books'} on your shelf',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodyMedium
-                                              ?.copyWith(
-                                                fontFeatures: FolioTheme.tabular,
-                                              ),
+                                      ),
+                                      if (store.libraryBooks.isNotEmpty)
+                                        IconButton(
+                                          tooltip: 'Search library',
+                                          icon: const Icon(Icons.search_rounded),
+                                          onPressed: _openSearch,
                                         ),
-                                      ],
-                                    ),
+                                      if (store.libraryBooks.isNotEmpty)
+                                        IconButton(
+                                          tooltip: 'Select books',
+                                          icon: const Icon(
+                                            Icons.checklist_rounded,
+                                          ),
+                                          onPressed: () => setState(
+                                            () => _selectionMode = true,
+                                          ),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Shelves',
+                                        icon: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Icon(
+                                              _selectedCollection != null
+                                                  ? Icons
+                                                      .collections_bookmark_rounded
+                                                  : Icons
+                                                      .collections_bookmark_outlined,
+                                              color: _selectedCollection != null
+                                                  ? c.forest
+                                                  : c.inkSecondary,
+                                            ),
+                                            if (_selectedCollection != null)
+                                              Positioned(
+                                                right: -2,
+                                                top: -2,
+                                                child: Container(
+                                                  width: 7,
+                                                  height: 7,
+                                                  decoration: BoxDecoration(
+                                                    color: c.forest,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        onPressed: () =>
+                                            _showShelvesSheet(store),
+                                      ),
+                                      const ProfileAvatarButton(),
+                                    ],
                                   ),
-                                  if (store.libraryBooks.isNotEmpty)
-                                    IconButton(
-                                      tooltip: 'Select books',
-                                      icon: const Icon(Icons.checklist_rounded),
-                                      onPressed: () =>
-                                          setState(() => _selectionMode = true),
-                                    ),
-                                  IconButton(
-                                    tooltip: 'Add or scan ISBN',
-                                    icon: const Icon(Icons.qr_code_scanner_rounded),
-                                    onPressed: () =>
-                                        showAddBookOrScanSheet(context, initialTab: 0),
-                                  ),
-                                  const ProfileAvatarButton(),
-                                ],
-                              ),
                       ),
                     ),
                   ),
 
                   // Soft sage-tinted annual reading goal card + Wrapped entry
-                  if (!_selectionMode)
+                  if (!_selectionMode && !_searching)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -656,7 +981,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                     )
                   else ...[
-                    if (currentlyReading.isNotEmpty && !_selectionMode) ...[
+                    if (currentlyReading.isNotEmpty &&
+                        !_selectionMode &&
+                        !_searching) ...[
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -695,40 +1022,63 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                       ),
                     ],
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          _selectionMode ? 4 : 28,
-                          20,
-                          10,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              'Shelves',
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            const Spacer(),
-                            if (!_selectionMode)
+                    if (!_searching)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            _selectionMode ? 4 : 28,
+                            20,
+                            10,
+                          ),
+                          child: Row(
+                            children: [
                               Text(
-                                'Hold a book to select',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: c.inkMuted,
-                                ),
+                                'Reading status',
+                                style: Theme.of(context).textTheme.headlineSmall,
                               ),
-                          ],
+                              const Spacer(),
+                              if (!_selectionMode)
+                                Text(
+                                  'Hold a book to select',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: c.inkMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    // Reading status shelves
+                    // Reading status shelves + optional active custom shelf chip
                     SliverToBoxAdapter(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          _searching ? 4 : 0,
+                          20,
+                          0,
+                        ),
                         child: Row(
                           children: [
+                            if (_selectedCollection != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InputChip(
+                                  avatar: Icon(
+                                    Icons.collections_bookmark_rounded,
+                                    size: 15,
+                                    color: c.forest,
+                                  ),
+                                  label: Text(_selectedCollection!),
+                                  selected: true,
+                                  deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                                  onDeleted: () =>
+                                      setState(() => _selectedCollection = null),
+                                  onPressed: () => _showShelvesSheet(store),
+                                ),
+                              ),
                             Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: ChoiceChip(
@@ -761,56 +1111,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 ),
                               );
                             }),
-                          ],
-                        ),
-                      ),
-                    ),
-                    // User-defined custom shelves / collections row
-                    SliverToBoxAdapter(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                        child: Row(
-                          children: [
-                            ...collections.map((name) {
-                              final active = _selectedCollection?.toLowerCase() ==
-                                  name.toLowerCase();
-                              final count = store.bookCountInShelf(name);
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: GestureDetector(
-                                  onLongPress: () =>
-                                      _showManageShelfSheet(store, name),
-                                  child: ChoiceChip(
-                                    avatar: Icon(
-                                      Icons.collections_bookmark_outlined,
-                                      size: 15,
-                                      color: active ? c.forest : c.inkMuted,
-                                    ),
-                                    label: Text(
-                                      '$name  $count',
-                                      style: const TextStyle(
-                                        fontFeatures: FolioTheme.tabular,
-                                      ),
-                                    ),
-                                    selected: active,
-                                    onSelected: (_) => setState(
-                                      () => _selectedCollection =
-                                          active ? null : name,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }),
-                            ActionChip(
-                              avatar: Icon(
-                                Icons.add_rounded,
-                                size: 16,
-                                color: c.forest,
-                              ),
-                              label: const Text('New shelf'),
-                              onPressed: () => _showCreateShelfDialog(store),
-                            ),
                           ],
                         ),
                       ),
@@ -850,12 +1150,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             child: Column(
                               children: [
                                 Text(
-                                  _selectedCollection != null
-                                      ? 'No books in "$_selectedCollection" yet'
-                                      : 'No books on this shelf',
+                                  query.isNotEmpty
+                                      ? 'No saved books match "$_searchQuery"'
+                                      : (_selectedCollection != null
+                                          ? 'No books in "$_selectedCollection" yet'
+                                          : 'No books on this shelf'),
                                   style: Theme.of(context).textTheme.bodyMedium,
                                 ),
-                                if (_selectedCollection != null) ...[
+                                if (_selectedCollection != null &&
+                                    query.isEmpty) ...[
                                   const SizedBox(height: 12),
                                   TextButton.icon(
                                     icon: const Icon(Icons.edit_outlined, size: 16),
@@ -887,6 +1190,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             final selected = _selectedIds.contains(book.id);
                             return _LibraryBookTile(
                               book: book,
+                              userShelfSet: userShelfSet,
                               selectionMode: _selectionMode,
                               selected: selected,
                               onTap: () {
@@ -1108,6 +1412,7 @@ class _CurrentlyReadingCard extends StatelessWidget {
 class _LibraryBookTile extends StatelessWidget {
   const _LibraryBookTile({
     required this.book,
+    required this.userShelfSet,
     required this.selectionMode,
     required this.selected,
     required this.onTap,
@@ -1115,6 +1420,7 @@ class _LibraryBookTile extends StatelessWidget {
   });
 
   final Book book;
+  final Set<String> userShelfSet;
   final bool selectionMode;
   final bool selected;
   final VoidCallback onTap;
@@ -1123,6 +1429,13 @@ class _LibraryBookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.folio;
+    String? displayShelf;
+    for (final s in book.customLists) {
+      if (userShelfSet.contains(s.trim().toLowerCase())) {
+        displayShelf = s.trim();
+        break;
+      }
+    }
     return AnimatedContainer(
       duration: FolioMotion.duration(context, FolioMotion.fast),
       curve: FolioMotion.curve,
@@ -1250,11 +1563,11 @@ class _LibraryBookTile extends StatelessWidget {
                                 weight: FontWeight.w400,
                               ),
                             ),
-                            if (book.customLists.isNotEmpty) ...[
+                            if (displayShelf != null) ...[
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  '· ${book.customLists.first}',
+                                  '· $displayShelf',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

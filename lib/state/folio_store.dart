@@ -225,6 +225,20 @@ class FolioStore extends ChangeNotifier {
         ),
       ];
 
+  /// Strictly user-defined collection shelves (excludes imported tags like `readest`).
+  List<String> get userDefinedShelves {
+    final seen = <String, String>{};
+    for (final shelf in _customShelves) {
+      final clean = shelf.trim();
+      if (clean.isNotEmpty) {
+        seen.putIfAbsent(clean.toLowerCase(), () => clean);
+      }
+    }
+    final list = seen.values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return list;
+  }
+
   List<String> get customLists {
     final seen = <String, String>{};
     for (final shelf in _customShelves) {
@@ -385,7 +399,7 @@ class FolioStore extends ChangeNotifier {
         'autoFinishThreshold': _autoFinishThreshold,
       },
       'profile': _profile.toJson(),
-      'customShelves': customLists,
+      'customShelves': userDefinedShelves,
       'books': _books.map((b) => b.toJson()).toList(),
       'quotes': _quotes.map((q) => q.toJson()).toList(),
       'reviews': _reviews.map((r) => r.toJson()).toList(),
@@ -893,12 +907,6 @@ class FolioStore extends ChangeNotifier {
           ...entry.collections,
           if (trimmedTarget.isNotEmpty) trimmedTarget,
         ];
-        for (final col in mergedCollections) {
-          final clean = col.trim();
-          if (clean.isNotEmpty && shelfLower.add(clean.toLowerCase())) {
-            nextShelves.add(clean);
-          }
-        }
 
         final targetShelf = entry.status ?? defaultStatus;
 

@@ -146,8 +146,8 @@ class _WrappedScreenState extends State<WrappedScreen> {
     final topGenre = topGenres.isNotEmpty ? topGenres.first.key : null;
     final topAuthor = topAuthors.isNotEmpty ? topAuthors.first.key : null;
 
-    final topCollection = store.customLists.isNotEmpty
-        ? (List<String>.from(store.customLists)
+    final topCollection = store.userDefinedShelves.isNotEmpty
+        ? (List<String>.from(store.userDefinedShelves)
               ..sort((a, b) =>
                   store.bookCountInShelf(b).compareTo(store.bookCountInShelf(a))))
             .first

@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio/main.dart';
 import 'package:folio/models/book.dart';
+import 'package:folio/screens/library_screen.dart';
 import 'package:folio/screens/wrapped_screen.dart';
 import 'package:folio/services/book_api_service.dart';
 import 'package:folio/services/bulk_isbn_import_service.dart';
@@ -746,6 +747,104 @@ Title,Author,ISBN,ISBN13,Exclusive Shelf,Bookshelves
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.text('Your peak month'), findsOneWidget);
+  });
+
+  test('userDefinedShelves excludes imported Readest tags across backup round-trip',
+      () async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.createShelf('Ramadan Reads');
+    await store.importReadestBundle(
+      const ReadestParseBundle(
+        books: [
+          ParsedReadestBook(
+            externalId: 'readest_tolstoy',
+            title: 'The Death of Ivan Ilyich',
+            author: 'Leo Tolstoy',
+            progressFraction: 0.25,
+            tags: ['readest', 'imported-tag'],
+            source: 'Readest Obsidian',
+          ),
+        ],
+      ),
+      sourceLabel: 'Obsidian',
+    );
+
+    expect(store.userDefinedShelves, ['Ramadan Reads']);
+    expect(store.userDefinedShelves, isNot(contains('readest')));
+    expect(store.userDefinedShelves, isNot(contains('imported-tag')));
+
+    final backup = store.exportBackupJson();
+    await store.clearAllData();
+    await store.importBackupJson(backup, merge: false);
+    expect(store.userDefinedShelves, ['Ramadan Reads']);
+  });
+
+  testWidgets('Library header replaces scan with user-defined Shelves and adds live Search',
+      (WidgetTester tester) async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.createShelf('Ramadan Reads');
+    store.addCustomBook(
+      title: 'The Death of Ivan Ilyich',
+      author: 'Leo Tolstoy',
+      isbn: '',
+      format: BookFormat.ebook,
+      totalUnits: 120,
+      shelf: ShelfStatus.tbr,
+    );
+    final ivan = store.libraryBooks
+        .firstWhere((b) => b.title == 'The Death of Ivan Ilyich');
+    store.updateBook(ivan.copyWith(customLists: const ['readest', 'imported-tag']));
+
+    store.addCustomBook(
+      title: 'The Sealed Nectar',
+      author: 'Safiur Rahman Mubarakpuri',
+      isbn: '',
+      format: BookFormat.physical,
+      totalUnits: 580,
+      shelf: ShelfStatus.tbr,
+    );
+    final nectarId = store.libraryBooks
+        .firstWhere((b) => b.title == 'The Sealed Nectar')
+        .id;
+    store.addBooksToShelf([nectarId], 'Ramadan Reads');
+
+    await tester.pumpWidget(
+      FolioScope(
+        store: store,
+        child: const MaterialApp(home: LibraryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Scan button is gone beside Profile; Search and Shelves are present.
+    expect(find.byTooltip('Add or scan ISBN'), findsNothing);
+    expect(find.byTooltip('Search library'), findsOneWidget);
+    expect(find.byTooltip('Shelves'), findsOneWidget);
+
+    // Open Shelves sheet: shows only user-defined shelf, never 'readest'.
+    await tester.tap(find.byTooltip('Shelves'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ramadan Reads'), findsOneWidget);
+    expect(find.text('readest'), findsNothing);
+    expect(find.text('imported-tag'), findsNothing);
+    await tester.tap(find.text('Ramadan Reads'));
+    await tester.pumpAndSettle();
+
+    // Filtered down to only the book in 'Ramadan Reads'.
+    expect(find.text('Safiur Rahman Mubarakpuri'), findsWidgets);
+    expect(find.text('Leo Tolstoy'), findsNothing);
+
+    // Clear shelf filter chip and test inline Search.
+    await tester.tap(find.byIcon(Icons.close_rounded).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Leo Tolstoy'), findsWidgets);
+
+    await tester.tap(find.byTooltip('Search library'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tolstoy');
+    await tester.pumpAndSettle();
+    expect(find.text('Leo Tolstoy'), findsWidgets);
+    expect(find.text('Safiur Rahman Mubarakpuri'), findsNothing);
   });
 }
 

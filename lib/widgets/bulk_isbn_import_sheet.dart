@@ -195,7 +195,7 @@ class _BulkIsbnImportFormState extends State<BulkIsbnImportForm> {
   Widget build(BuildContext context) {
     final store = FolioScope.of(context);
     final c = context.folio;
-    final collections = store.customLists;
+    final collections = store.userDefinedShelves;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
