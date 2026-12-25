@@ -69,6 +69,9 @@ class FolioStore extends ChangeNotifier {
   static const _kKosyncServerUrlKey = 'folio_kosync_server_url_v2';
   static const _kKosyncUsernameKey = 'folio_kosync_username_v2';
   static const _kCustomShelvesKey = 'folio_custom_shelves_v2';
+  static int _idSeq = 0;
+  static String _nextId(String prefix) =>
+      '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${_idSeq++}';
 
   SharedPreferences? _prefs;
   bool _loaded = false;
@@ -1214,7 +1217,7 @@ class FolioStore extends ChangeNotifier {
     List<String> moods = const [],
     List<String> genres = const [],
   }) {
-    final id = 'manual_${DateTime.now().millisecondsSinceEpoch}';
+    final id = _nextId('manual');
     final palette = [
       (0xFF2B5243, 0xFFE5C896),
       (0xFF8C3B2F, 0xFFF2CC8F),
@@ -1398,7 +1401,7 @@ class FolioStore extends ChangeNotifier {
     }
     _sessions = [
       ReadingSession(
-        id: 's_${DateTime.now().millisecondsSinceEpoch}',
+        id: _nextId('s'),
         bookId: book.id,
         date: DateTime.now(),
         unitsDelta: unitsDelta,
@@ -1430,7 +1433,7 @@ class FolioStore extends ChangeNotifier {
     bool isPrivate = false,
   }) {
     final quote = QuoteNote(
-      id: 'q_${DateTime.now().millisecondsSinceEpoch}',
+      id: _nextId('q'),
       bookId: bookId,
       text: text.trim(),
       locationLabel: locationLabel.trim().isEmpty ? 'Note' : locationLabel.trim(),
@@ -1458,7 +1461,7 @@ class FolioStore extends ChangeNotifier {
     required bool containsSpoilers,
   }) {
     final review = BookReview(
-      id: 'r_${DateTime.now().millisecondsSinceEpoch}',
+      id: _nextId('r'),
       bookId: bookId,
       reviewerName: _profile.displayName,
       reviewerHandle: _profile.handle,
@@ -1495,7 +1498,7 @@ class FolioStore extends ChangeNotifier {
     if (idx == -1) return;
     final br = _previewBuddyReads[idx];
     final msg = BuddyMessage(
-      id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+      id: _nextId('m'),
       authorName: _profile.displayName,
       text: trimmed,
       milestonePercent: br.myProgressPercent,

@@ -806,6 +806,7 @@ Title,Author,ISBN,ISBN13,Exclusive Shelf,Bookshelves
     final nectarId = store.libraryBooks
         .firstWhere((b) => b.title == 'The Sealed Nectar')
         .id;
+    expect(nectarId, isNot(ivan.id));
     store.addBooksToShelf([nectarId], 'Ramadan Reads');
 
     await tester.pumpWidget(
