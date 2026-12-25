@@ -14,6 +14,82 @@ import '../widgets/update_progress_sheet.dart';
 import 'book_detail_screen.dart';
 import 'wrapped_screen.dart';
 
+enum LibrarySort {
+  defaultOrder,
+  name,
+  date,
+  rating,
+  readingTime,
+}
+
+extension LibrarySortX on LibrarySort {
+  String get label {
+    switch (this) {
+      case LibrarySort.defaultOrder:
+        return 'Default';
+      case LibrarySort.name:
+        return 'Name';
+      case LibrarySort.date:
+        return 'Date';
+      case LibrarySort.rating:
+        return 'Rating';
+      case LibrarySort.readingTime:
+        return 'Reading time';
+    }
+  }
+
+  String orderLabel(bool ascending) {
+    switch (this) {
+      case LibrarySort.defaultOrder:
+        return ascending ? 'Oldest added' : 'Newest added';
+      case LibrarySort.name:
+        return ascending ? 'A → Z' : 'Z → A';
+      case LibrarySort.date:
+        return ascending ? 'Oldest' : 'Newest';
+      case LibrarySort.rating:
+        return ascending ? 'Low → High' : 'High → Low';
+      case LibrarySort.readingTime:
+        return ascending ? 'Least' : 'Most';
+    }
+  }
+}
+
+enum RatingFilter { any, ratedOnly, fourPlus, threePlus, unrated }
+
+extension RatingFilterX on RatingFilter {
+  String get label {
+    switch (this) {
+      case RatingFilter.any:
+        return 'Any';
+      case RatingFilter.ratedOnly:
+        return 'Rated';
+      case RatingFilter.fourPlus:
+        return '4+ ★';
+      case RatingFilter.threePlus:
+        return '3+ ★';
+      case RatingFilter.unrated:
+        return 'Unrated';
+    }
+  }
+}
+
+enum TimeFilter { any, hasTime, oneHourPlus, fiveHoursPlus }
+
+extension TimeFilterX on TimeFilter {
+  String get label {
+    switch (this) {
+      case TimeFilter.any:
+        return 'Any';
+      case TimeFilter.hasTime:
+        return 'Has time';
+      case TimeFilter.oneHourPlus:
+        return '1h+';
+      case TimeFilter.fiveHoursPlus:
+        return '5h+';
+    }
+  }
+}
+
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
 
@@ -25,6 +101,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
   ShelfStatus? _selectedShelf;
   BookFormat? _selectedFormat;
   String? _selectedCollection;
+  LibrarySort _sort = LibrarySort.defaultOrder;
+  bool _sortAscending = true;
+  RatingFilter _ratingFilter = RatingFilter.any;
+  TimeFilter _timeFilter = TimeFilter.any;
   bool _selectionMode = false;
   bool _searching = false;
   final _searchCtrl = TextEditingController();
@@ -415,27 +495,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _bulkMoveStatus(FolioStore store) async {
     final chosen = await showModalBottomSheet<ShelfStatus>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: FolioPageFrame(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Move ${_selectedIds.length} ${_selectedIds.length == 1 ? 'book' : 'books'} to',
-                style: Theme.of(ctx).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
-              for (final s in ShelfStatus.values)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(s.icon, color: ctx.folio.forest),
-                  title: Text(s.label),
-                  onTap: () => Navigator.of(ctx).pop(s),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Move ${_selectedIds.length} ${_selectedIds.length == 1 ? 'book' : 'books'} to',
+                  style: Theme.of(ctx).textTheme.headlineSmall,
                 ),
-            ],
+                const SizedBox(height: 12),
+                for (final s in ShelfStatus.values)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(s.icon, color: ctx.folio.forest),
+                    title: Text(s.label),
+                    onTap: () => Navigator.of(ctx).pop(s),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -454,6 +537,274 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
       _exitSelection();
     }
+  }
+
+  Future<void> _bulkMoveFormat(FolioStore store) async {
+    final chosen = await showModalBottomSheet<BookFormat>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: FolioPageFrame(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Change format for ${_selectedIds.length} ${_selectedIds.length == 1 ? 'book' : 'books'}',
+                  style: Theme.of(ctx).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 12),
+                for (final f in BookFormat.values)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(f.icon, color: ctx.folio.forest),
+                    title: Text(f.label),
+                    onTap: () => Navigator.of(ctx).pop(f),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    final count = store.moveBooksToFormat(_selectedIds, chosen);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            count > 0
+                ? 'Changed format for $count ${count == 1 ? 'book' : 'books'} to ${chosen.label}.'
+                : 'Selected books were already ${chosen.label}.',
+          ),
+        ),
+      );
+      _exitSelection();
+    }
+  }
+
+  Future<void> _showSortFilterSheet(FolioStore store) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final c = ctx.folio;
+          void update(VoidCallback fn) {
+            setState(fn);
+            setModal(() {});
+          }
+
+          final hasChanges = _sort != LibrarySort.defaultOrder ||
+              !_sortAscending ||
+              _selectedShelf != null ||
+              _selectedFormat != null ||
+              _selectedCollection != null ||
+              _ratingFilter != RatingFilter.any ||
+              _timeFilter != TimeFilter.any;
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+            child: FolioPageFrame(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'Sort and filter',
+                            style: Theme.of(ctx).textTheme.headlineSmall,
+                          ),
+                          const Spacer(),
+                          if (hasChanges)
+                            TextButton(
+                              onPressed: () => update(() {
+                                _sort = LibrarySort.defaultOrder;
+                                _sortAscending = true;
+                                _selectedShelf = null;
+                                _selectedFormat = null;
+                                _selectedCollection = null;
+                                _ratingFilter = RatingFilter.any;
+                                _timeFilter = TimeFilter.any;
+                              }),
+                              child: const Text('Reset'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Sort by',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: LibrarySort.values.map((s) {
+                          return ChoiceChip(
+                            label: Text(s.label),
+                            selected: _sort == s,
+                            onSelected: (_) => update(() {
+                              if (_sort == s && s != LibrarySort.defaultOrder) {
+                                _sortAscending = !_sortAscending;
+                              } else {
+                                _sort = s;
+                                // Sensible initial order for each sort key.
+                                _sortAscending = s == LibrarySort.name ||
+                                    s == LibrarySort.defaultOrder;
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<bool>(
+                          segments: [
+                            ButtonSegment(
+                              value: true,
+                              icon: const Icon(Icons.arrow_upward_rounded, size: 16),
+                              label: Text(_sort.orderLabel(true)),
+                            ),
+                            ButtonSegment(
+                              value: false,
+                              icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                              label: Text(_sort.orderLabel(false)),
+                            ),
+                          ],
+                          selected: {_sortAscending},
+                          onSelectionChanged: (sel) =>
+                              update(() => _sortAscending = sel.first),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Divider(color: c.divider),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Reading status',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All'),
+                            selected: _selectedShelf == null,
+                            onSelected: (_) =>
+                                update(() => _selectedShelf = null),
+                          ),
+                          ...ShelfStatus.values.map((s) {
+                            return ChoiceChip(
+                              label: Text(s.shortLabel),
+                              selected: _selectedShelf == s,
+                              onSelected: (_) => update(
+                                () => _selectedShelf =
+                                    _selectedShelf == s ? null : s,
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Format',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All'),
+                            selected: _selectedFormat == null,
+                            onSelected: (_) =>
+                                update(() => _selectedFormat = null),
+                          ),
+                          ...BookFormat.values.map((f) {
+                            return ChoiceChip(
+                              avatar: Icon(
+                                f.icon,
+                                size: 15,
+                                color: _selectedFormat == f
+                                    ? c.forest
+                                    : c.inkMuted,
+                              ),
+                              label: Text(f.shortLabel),
+                              selected: _selectedFormat == f,
+                              onSelected: (_) => update(
+                                () => _selectedFormat =
+                                    _selectedFormat == f ? null : f,
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Rating',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: RatingFilter.values.map((r) {
+                          return ChoiceChip(
+                            label: Text(r.label),
+                            selected: _ratingFilter == r,
+                            onSelected: (_) =>
+                                update(() => _ratingFilter = r),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Reading time',
+                        style: Theme.of(ctx).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: TimeFilter.values.map((t) {
+                          return ChoiceChip(
+                            label: Text(t.label),
+                            selected: _timeFilter == t,
+                            onSelected: (_) => update(() => _timeFilter = t),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Done'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _bulkAddToCollection(FolioStore store) async {
@@ -604,6 +955,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     final query = _searchQuery.trim().toLowerCase();
     final userShelfSet = collections.map((s) => s.toLowerCase()).toSet();
+    // Precompute real metrics once per build so sorting/filtering stays snappy.
+    final minutesById = <String, int>{
+      for (final b in store.libraryBooks)
+        b.id: store.readingMinutesForBook(b.id),
+    };
+    final dateById = <String, DateTime?>{
+      for (final b in store.libraryBooks)
+        b.id: store.latestActivityDateForBook(b.id),
+    };
+
     final filtered = store.libraryBooks.where((b) {
       if (_selectedShelf != null && b.shelf != _selectedShelf) return false;
       if (_selectedFormat != null && b.format != _selectedFormat) return false;
@@ -612,6 +973,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
             (s) => s.trim().toLowerCase() == _selectedCollection!.toLowerCase(),
           )) {
         return false;
+      }
+      if (_ratingFilter != RatingFilter.any) {
+        final r = b.userRating;
+        switch (_ratingFilter) {
+          case RatingFilter.ratedOnly:
+            if (r == null) return false;
+          case RatingFilter.fourPlus:
+            if (r == null || r < 4.0) return false;
+          case RatingFilter.threePlus:
+            if (r == null || r < 3.0) return false;
+          case RatingFilter.unrated:
+            if (r != null) return false;
+          case RatingFilter.any:
+            break;
+        }
+      }
+      if (_timeFilter != TimeFilter.any) {
+        final mins = minutesById[b.id] ?? 0;
+        switch (_timeFilter) {
+          case TimeFilter.hasTime:
+            if (mins <= 0) return false;
+          case TimeFilter.oneHourPlus:
+            if (mins < 60) return false;
+          case TimeFilter.fiveHoursPlus:
+            if (mins < 300) return false;
+          case TimeFilter.any:
+            break;
+        }
       }
       if (query.isNotEmpty) {
         final inTitle = b.title.toLowerCase().contains(query);
@@ -639,6 +1028,61 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
       return true;
     }).toList();
+
+    if (_sort == LibrarySort.defaultOrder) {
+      if (!_sortAscending) {
+        final reversed = filtered.reversed.toList();
+        filtered
+          ..clear()
+          ..addAll(reversed);
+      }
+    } else {
+      filtered.sort((a, b) {
+        int cmp = 0;
+        switch (_sort) {
+          case LibrarySort.name:
+            cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+            return _sortAscending ? cmp : -cmp;
+          case LibrarySort.date:
+            final da = dateById[a.id];
+            final db = dateById[b.id];
+            // Keep undated books neatly at the bottom in either direction.
+            if (da == null && db == null) {
+              return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+            }
+            if (da == null) return 1;
+            if (db == null) return -1;
+            cmp = da.compareTo(db);
+            return _sortAscending ? cmp : -cmp;
+          case LibrarySort.rating:
+            final ra = a.userRating;
+            final rb = b.userRating;
+            // Keep unrated books neatly at the bottom in either direction.
+            if (ra == null && rb == null) {
+              return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+            }
+            if (ra == null) return 1;
+            if (rb == null) return -1;
+            cmp = ra.compareTo(rb);
+            return _sortAscending ? cmp : -cmp;
+          case LibrarySort.readingTime:
+            final ma = minutesById[a.id] ?? 0;
+            final mb = minutesById[b.id] ?? 0;
+            cmp = ma.compareTo(mb);
+            if (cmp == 0) {
+              return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+            }
+            return _sortAscending ? cmp : -cmp;
+          case LibrarySort.defaultOrder:
+            return 0;
+        }
+      });
+    }
+
+    final activeExtraFilterCount =
+        (_ratingFilter != RatingFilter.any ? 1 : 0) +
+        (_timeFilter != TimeFilter.any ? 1 : 0) +
+        (_sort != LibrarySort.defaultOrder || !_sortAscending ? 1 : 0);
 
     final goalProgress = store.annualGoal == 0
         ? 0.0
@@ -1038,19 +1482,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 style: Theme.of(context).textTheme.headlineSmall,
                               ),
                               const Spacer(),
-                              if (!_selectionMode)
-                                Text(
-                                  'Hold a book to select',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: c.inkMuted,
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: activeExtraFilterCount > 0
+                                      ? c.forestWash
+                                      : c.surface,
+                                  foregroundColor: activeExtraFilterCount > 0
+                                      ? c.forest
+                                      : c.inkSecondary,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  minimumSize: const Size(0, 36),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(FolioRadius.pill),
+                                    side: BorderSide(
+                                      color: activeExtraFilterCount > 0
+                                          ? c.forestBorder
+                                          : c.ink.withValues(alpha: 0.08),
+                                    ),
                                   ),
                                 ),
+                                icon: const Icon(Icons.tune_rounded, size: 16),
+                                label: Text(
+                                  activeExtraFilterCount > 0
+                                      ? 'Sort & filter ($activeExtraFilterCount)'
+                                      : 'Sort & filter',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontFeatures: FolioTheme.tabular,
+                                  ),
+                                ),
+                                onPressed: () => _showSortFilterSheet(store),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    // Reading status shelves + optional active custom shelf chip
+                    // Reading status shelves + optional active custom shelf / sort / filter chips
                     SliverToBoxAdapter(
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -1062,6 +1533,56 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                         child: Row(
                           children: [
+                            if (_sort != LibrarySort.defaultOrder ||
+                                !_sortAscending)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InputChip(
+                                  avatar: Icon(
+                                    _sortAscending
+                                        ? Icons.arrow_upward_rounded
+                                        : Icons.arrow_downward_rounded,
+                                    size: 14,
+                                    color: c.forest,
+                                  ),
+                                  label: Text(
+                                    '${_sort.label}: ${_sort.orderLabel(_sortAscending)}',
+                                  ),
+                                  selected: true,
+                                  deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                                  onDeleted: () => setState(() {
+                                    _sort = LibrarySort.defaultOrder;
+                                    _sortAscending = true;
+                                  }),
+                                  onPressed: () => _showSortFilterSheet(store),
+                                ),
+                              ),
+                            if (_ratingFilter != RatingFilter.any)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InputChip(
+                                  label: Text('Rating: ${_ratingFilter.label}'),
+                                  selected: true,
+                                  deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                                  onDeleted: () => setState(
+                                    () => _ratingFilter = RatingFilter.any,
+                                  ),
+                                  onPressed: () => _showSortFilterSheet(store),
+                                ),
+                              ),
+                            if (_timeFilter != TimeFilter.any)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InputChip(
+                                  label: Text('Time: ${_timeFilter.label}'),
+                                  selected: true,
+                                  deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                                  onDeleted: () => setState(
+                                    () => _timeFilter = TimeFilter.any,
+                                  ),
+                                  onPressed: () => _showSortFilterSheet(store),
+                                ),
+                              ),
                             if (_selectedCollection != null)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -1236,31 +1757,41 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: TextButton.icon(
-                              icon: const Icon(Icons.bookmark_outline_rounded, size: 18),
-                              label: const Text('Status'),
-                              onPressed: _selectedIds.isEmpty
+                            child: _BulkBarAction(
+                              icon: Icons.bookmark_outline_rounded,
+                              label: 'Status',
+                              color: c.forest,
+                              onTap: _selectedIds.isEmpty
                                   ? null
                                   : () => _bulkMoveStatus(store),
                             ),
                           ),
                           Expanded(
-                            child: TextButton.icon(
-                              icon: const Icon(Icons.collections_bookmark_outlined, size: 18),
-                              label: const Text('Shelf'),
-                              onPressed: _selectedIds.isEmpty
+                            child: _BulkBarAction(
+                              icon: Icons.menu_book_outlined,
+                              label: 'Format',
+                              color: c.forest,
+                              onTap: _selectedIds.isEmpty
+                                  ? null
+                                  : () => _bulkMoveFormat(store),
+                            ),
+                          ),
+                          Expanded(
+                            child: _BulkBarAction(
+                              icon: Icons.collections_bookmark_outlined,
+                              label: 'Shelf',
+                              color: c.forest,
+                              onTap: _selectedIds.isEmpty
                                   ? null
                                   : () => _bulkAddToCollection(store),
                             ),
                           ),
                           Expanded(
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                foregroundColor: c.danger,
-                              ),
-                              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                              label: const Text('Delete'),
-                              onPressed: _selectedIds.isEmpty
+                            child: _BulkBarAction(
+                              icon: Icons.delete_outline_rounded,
+                              label: 'Delete',
+                              color: c.danger,
+                              onTap: _selectedIds.isEmpty
                                   ? null
                                   : () => _bulkDelete(store),
                             ),
@@ -1282,6 +1813,54 @@ class _LibraryScreenState extends State<LibraryScreen> {
               label: const Text('Add book'),
               onPressed: () => showAddBookOrScanSheet(context),
             ),
+    );
+  }
+}
+
+class _BulkBarAction extends StatelessWidget {
+  const _BulkBarAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final fg = enabled ? color : context.folio.inkMuted.withValues(alpha: 0.45);
+    return InkWell(
+      borderRadius: BorderRadius.circular(FolioRadius.control),
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 19, color: fg),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

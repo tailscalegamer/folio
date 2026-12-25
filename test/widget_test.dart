@@ -847,6 +847,109 @@ Title,Author,ISBN,ISBN13,Exclusive Shelf,Bookshelves
     expect(find.text('Leo Tolstoy'), findsWidgets);
     expect(find.text('Safiur Rahman Mubarakpuri'), findsNothing);
   });
+
+  test('moveBooksToFormat and sort metric helpers work cleanly', () {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.addCustomBook(
+      title: 'Alpha Book',
+      author: 'Author A',
+      isbn: '',
+      format: BookFormat.physical,
+      totalUnits: 200,
+    );
+    store.addCustomBook(
+      title: 'Beta Book',
+      author: 'Author B',
+      isbn: '',
+      format: BookFormat.ebook,
+      totalUnits: 250,
+    );
+    final ids = store.libraryBooks.map((b) => b.id).toList();
+    expect(store.moveBooksToFormat(ids, BookFormat.audiobook), 2);
+    for (final b in store.libraryBooks) {
+      expect(b.format, BookFormat.audiobook);
+    }
+
+    // Logging progress records session minutes and latest activity date.
+    store.updateProgress(ids.first, currentUnit: 60);
+    expect(store.readingMinutesForBook(ids.first), greaterThan(0));
+    expect(store.latestActivityDateForBook(ids.first), isNotNull);
+  });
+
+  testWidgets('Library Sort & filter supports both orders and multi-select Format',
+      (WidgetTester tester) async {
+    final store = FolioStore(metadataService: _FakeMetadataService());
+    store.addCustomBook(
+      title: 'Zebra Story',
+      author: 'Author Z',
+      isbn: '',
+      format: BookFormat.physical,
+      totalUnits: 200,
+      shelf: ShelfStatus.tbr,
+    );
+    store.addCustomBook(
+      title: 'Apple Story',
+      author: 'Author A',
+      isbn: '',
+      format: BookFormat.ebook,
+      totalUnits: 180,
+      shelf: ShelfStatus.tbr,
+    );
+    final apple =
+        store.libraryBooks.firstWhere((b) => b.title == 'Apple Story');
+    final zebra =
+        store.libraryBooks.firstWhere((b) => b.title == 'Zebra Story');
+    store.setBookRating(apple.id, 4.5);
+    store.setBookRating(zebra.id, 2.5);
+
+    await tester.pumpWidget(
+      FolioScope(
+        store: store,
+        child: const MaterialApp(home: LibraryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open Sort & filter sheet, pick Name -> A -> Z, then flip to Z -> A.
+    await tester.tap(find.text('Sort & filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name'));
+    await tester.pumpAndSettle();
+    expect(find.text('A → Z'), findsOneWidget);
+    expect(find.text('Z → A'), findsOneWidget);
+
+    await tester.tap(find.text('Z → A'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('4+ ★'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4+ ★'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    // Rating filter hides 2.5-star Zebra Story.
+    expect(find.text('Author A'), findsWidgets);
+    expect(find.text('Author Z'), findsNothing);
+
+    // Enter multi-select mode and verify Format sits beside Status.
+    await tester.tap(find.byTooltip('Select books'));
+    await tester.pumpAndSettle();
+    expect(find.text('Status'), findsOneWidget);
+    expect(find.text('Format'), findsOneWidget);
+    expect(find.text('Shelf'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+
+    await tester.tap(find.text('Select all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Format'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audiobook'));
+    await tester.pumpAndSettle();
+
+    expect(store.bookById(apple.id)!.format, BookFormat.audiobook);
+  });
 }
 
 class _EnrichFakeService implements BookMetadataService {

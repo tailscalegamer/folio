@@ -825,6 +825,53 @@ class FolioStore extends ChangeNotifier {
     return updatedCount;
   }
 
+  /// Changes format across multiple selected books in one atomic save.
+  int moveBooksToFormat(Iterable<String> bookIds, BookFormat format) {
+    final idSet = bookIds.toSet();
+    if (idSet.isEmpty) return 0;
+    int updatedCount = 0;
+    final nextBooks = List<Book>.from(_books);
+    for (var i = 0; i < nextBooks.length; i++) {
+      final b = nextBooks[i];
+      if (!idSet.contains(b.id) || b.format == format) continue;
+      nextBooks[i] = b.copyWith(format: format);
+      updatedCount++;
+    }
+    if (updatedCount > 0) {
+      _books = nextBooks;
+      _saveBooks();
+      notifyListeners();
+    }
+    return updatedCount;
+  }
+
+  /// Real total reading minutes for [bookId], avoiding double-counting between
+  /// logged sessions and imported Readest per-book statistics.
+  int readingMinutesForBook(String bookId) {
+    int sessionMins = 0;
+    for (final s in _sessions) {
+      if (s.bookId == bookId) sessionMins += s.minutesSpent;
+    }
+    final readestMins = _readestStats[bookId]?.totalMinutes ?? 0;
+    return sessionMins >= readestMins ? sessionMins : readestMins;
+  }
+
+  /// Most recent real activity date (latest session date or finishedDate).
+  DateTime? latestActivityDateForBook(String bookId) {
+    DateTime? latest;
+    for (final s in _sessions) {
+      if (s.bookId == bookId) {
+        if (latest == null || s.date.isAfter(latest)) latest = s.date;
+      }
+    }
+    final book = bookById(bookId);
+    final finished = book?.finishedDate;
+    if (finished != null && (latest == null || finished.isAfter(latest))) {
+      latest = finished;
+    }
+    return latest;
+  }
+
   /// Deletes multiple selected books and their linked quotes/reviews/sessions.
   int removeBooksFromLibrary(Iterable<String> bookIds) {
     final idSet = bookIds.toSet();
